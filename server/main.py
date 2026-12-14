@@ -98,6 +98,18 @@ def init_db() -> None:
         );
         CREATE INDEX IF NOT EXISTS idx_messages_pair ON messages(sender_id, recipient_id, id);
         """)
+        for statement in (
+            "ALTER TABLE messages ADD COLUMN reaction TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE messages ADD COLUMN caption TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE messages ADD COLUMN read_at INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE users ADD COLUMN developer_badge INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE users ADD COLUMN partner_badge INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE users ADD COLUMN bio TEXT NOT NULL DEFAULT ''",
+        ):
+            try:
+                conn.execute(statement)
+            except sqlite3.OperationalError:
+                pass
 
 
 @app.on_event("startup")
@@ -169,7 +181,10 @@ def user_json(user: sqlite3.Row) -> dict[str, Any]:
     return {
         "id": user["id"], "email": user["email"], "name": user["name"],
         "surname": user["surname"], "username": user["username"],
-        "avatar": user["avatar"], "is_admin": user["email"].lower() == ADMIN_EMAIL,
+        "avatar": user["avatar"], "bio": user["bio"] if "bio" in user.keys() else "",
+        "developer_badge": bool(user["developer_badge"]) if "developer_badge" in user.keys() else False,
+        "partner_badge": bool(user["partner_badge"]) if "partner_badge" in user.keys() else False,
+        "is_admin": user["email"].lower() == ADMIN_EMAIL,
     }
 
 
@@ -177,6 +192,9 @@ def public_user_json(user: sqlite3.Row) -> dict[str, Any]:
     return {
         "id": user["id"], "name": user["name"], "surname": user["surname"],
         "username": user["username"], "avatar": user["avatar"],
+        "bio": user["bio"] if "bio" in user.keys() else "",
+        "developer_badge": bool(user["developer_badge"]) if "developer_badge" in user.keys() else False,
+        "partner_badge": bool(user["partner_badge"]) if "partner_badge" in user.keys() else False,
     }
 
 
@@ -331,6 +349,94 @@ def user_by_id(user_id: str, user=Depends(current_user)):
         raise HTTPException(status_code=404, detail="Пользователь с таким ID не найден")
     return {"ok": True, "user": public_user_json(found)}
 
+@app.get("/api/users/search")
+def search_users(q: str, user=Depends(current_user)):
+    query = q.strip().lstrip("@")
+    if len(query) < 2:
+        return {"ok": True, "items": []}
+    with db() as conn:
+        rows = conn.execute(
+            "SELECT * FROM users WHERE username LIKE ? COLLATE NOCASE AND id<>? ORDER BY username LIMIT 30",
+            (query + "%", user["id"]),
+        ).fetchall()
+    return {"ok": True, "items": [public_user_json(row) for row in rows]}
+
+
+@app.get("/api/chats")
+def list_chats(user=Depends(current_user)):
+    with db() as conn:
+        rows = conn.execute("""
+            SELECT u.*, m.id AS last_id, m.text AS last_text, m.created_at AS last_at,
+                   m.sender_id AS last_sender,
+                   (SELECT COUNT(*) FROM messages unread
+                    WHERE unread.sender_id=u.id AND unread.recipient_id=? AND unread.read_at=0) AS unread
+            FROM users u
+            JOIN (
+                SELECT CASE WHEN sender_id=? THEN recipient_id ELSE sender_id END AS peer_id,
+                       MAX(id) AS max_id
+                FROM messages WHERE sender_id=? OR recipient_id=?
+                GROUP BY peer_id
+            ) pairs ON pairs.peer_id=u.id
+            JOIN messages m ON m.id=pairs.max_id
+            WHERE u.id<>?
+            ORDER BY m.id DESC
+        """, (user["id"], user["id"], user["id"], user["id"], user["id"])).fetchall()
+    return {"ok": True, "items": [
+        {"user": public_user_json(row), "last_message": row["last_text"],
+         "last_at": row["last_at"], "last_sender": row["last_sender"],
+         "unread": row["unread"]}
+        for row in rows
+    ]}
+
+
+@app.post("/api/messages/{message_id}/reaction")
+def set_reaction(message_id: int, data: dict, user=Depends(current_user)):
+    reaction = str(data.get("reaction", ""))[:12]
+    with db() as conn:
+        row = conn.execute(
+            "SELECT * FROM messages WHERE id=? AND (sender_id=? OR recipient_id=?)",
+            (message_id, user["id"], user["id"]),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Сообщение не найдено")
+        conn.execute("UPDATE messages SET reaction=? WHERE id=?", (reaction, message_id))
+    return {"ok": True, "id": message_id, "reaction": reaction}
+
+
+@app.post("/api/messages/{peer_id}/read")
+def mark_read(peer_id: str, user=Depends(current_user)):
+    now = int(time.time())
+    with db() as conn:
+        conn.execute(
+            "UPDATE messages SET read_at=? WHERE sender_id=? AND recipient_id=? AND read_at=0",
+            (now, peer_id.upper(), user["id"]),
+        )
+    return {"ok": True, "read_at": now}
+
+
+@app.get("/api/users/{user_id}/presence")
+def user_presence(user_id: str, user=Depends(current_user)):
+    with db() as conn:
+        found = conn.execute("SELECT last_seen FROM users WHERE id=?", (user_id.upper(),)).fetchone()
+    if not found:
+        raise HTTPException(status_code=404, detail="Пользователь не найден")
+    last_seen = int(found["last_seen"] or 0)
+    return {"ok": True, "online": last_seen >= int(time.time()) - 90, "last_seen": last_seen}
+
+
+@app.post("/api/admin/badges/{user_id}")
+def admin_badges(user_id: str, data: dict, user=Depends(current_user)):
+    if user["email"].lower() != ADMIN_EMAIL:
+        raise HTTPException(status_code=403, detail="Только разработчик может выдавать статусы")
+    developer = bool(data.get("developer", False))
+    partner = bool(data.get("partner", False))
+    with db() as conn:
+        cur = conn.execute("UPDATE users SET developer_badge=?, partner_badge=? WHERE id=?",
+                           (int(developer), int(partner), user_id.upper()))
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Пользователь не найден")
+    return {"ok": True, "developer": developer, "partner": partner}
+
 
 @app.post("/api/messages/send")
 def send_message(data: SendMessage, user=Depends(current_user)):
@@ -363,7 +469,7 @@ def get_messages(peer_id: str, after_id: int = 0, user=Depends(current_user)):
             raise HTTPException(status_code=404, detail="Собеседник не найден")
         rows = conn.execute(
             """
-            SELECT id, sender_id, recipient_id, text, created_at
+            SELECT id, sender_id, recipient_id, text, created_at, reaction, caption, read_at
             FROM messages
             WHERE ((sender_id=? AND recipient_id=?) OR (sender_id=? AND recipient_id=?))
               AND id>?
