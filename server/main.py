@@ -10,13 +10,15 @@ import secrets
 import smtplib
 import sqlite3
 import time
+import uuid
 from contextlib import contextmanager
 from email.message import EmailMessage
 from pathlib import Path
 from typing import Any
 
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, UploadFile, File
+from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, EmailStr, Field
 
@@ -30,6 +32,8 @@ SMTP_USER = os.getenv("SMTP_USER", "")
 SMTP_PASS = os.getenv("SMTP_PASS", "")
 SMTP_FROM = os.getenv("SMTP_FROM", SMTP_USER)
 DB_PATH = os.getenv("DB_PATH", "./data/kayromess.sqlite3")
+MEDIA_DIR = Path(os.getenv("MEDIA_DIR", "./uploads"))
+MEDIA_DIR.mkdir(parents=True, exist_ok=True)
 CODE_TTL = 600
 SESSION_TTL = 60 * 60 * 24 * 30
 
@@ -39,6 +43,7 @@ if not ADMIN_EMAIL:
     raise RuntimeError("ADMIN_EMAIL is required. Set the owner's email in the hosting environment.")
 
 app = FastAPI(title="KayroMess API", version="1.0.0")
+app.mount("/media", StaticFiles(directory=str(MEDIA_DIR)), name="media")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -96,6 +101,12 @@ def init_db() -> None:
             text TEXT NOT NULL,
             created_at INTEGER NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS typing_status (
+            user_id TEXT NOT NULL,
+            peer_id TEXT NOT NULL,
+            updated_at INTEGER NOT NULL,
+            PRIMARY KEY(user_id, peer_id)
+        );
         CREATE INDEX IF NOT EXISTS idx_messages_pair ON messages(sender_id, recipient_id, id);
         """)
         for statement in (
@@ -103,6 +114,10 @@ def init_db() -> None:
             "ALTER TABLE messages ADD COLUMN caption TEXT NOT NULL DEFAULT ''",
             "ALTER TABLE messages ADD COLUMN read_at INTEGER NOT NULL DEFAULT 0",
             "ALTER TABLE messages ADD COLUMN reply_to_id INTEGER",
+            "ALTER TABLE messages ADD COLUMN media_url TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE messages ADD COLUMN media_type TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE users ADD COLUMN internal_number TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE users ADD COLUMN subscription_until INTEGER NOT NULL DEFAULT 0",
             "ALTER TABLE users ADD COLUMN developer_badge INTEGER NOT NULL DEFAULT 0",
             "ALTER TABLE users ADD COLUMN partner_badge INTEGER NOT NULL DEFAULT 0",
             "ALTER TABLE users ADD COLUMN bio TEXT NOT NULL DEFAULT ''",
@@ -111,6 +126,15 @@ def init_db() -> None:
                 conn.execute(statement)
             except sqlite3.OperationalError:
                 pass
+        rows = conn.execute("SELECT id FROM users WHERE internal_number='' OR internal_number IS NULL").fetchall()
+        for row in rows:
+            while True:
+                number = str(secrets.randbelow(900000000) + 100000000)
+                exists = conn.execute("SELECT 1 FROM users WHERE internal_number=?", (number,)).fetchone()
+                if not exists:
+                    conn.execute("UPDATE users SET internal_number=? WHERE id=?", (number, row["id"]))
+                    break
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_internal_number ON users(internal_number)")
 
 
 @app.on_event("startup")
@@ -188,6 +212,9 @@ def user_json(user: sqlite3.Row) -> dict[str, Any]:
         "avatar": user["avatar"], "bio": user["bio"] if "bio" in user.keys() else "",
         "developer_badge": (bool(user["developer_badge"]) if "developer_badge" in user.keys() else False) or user["email"].lower() == ADMIN_EMAIL,
         "partner_badge": bool(user["partner_badge"]) if "partner_badge" in user.keys() else False,
+        "internal_number": user["internal_number"] if "internal_number" in user.keys() else "",
+        "subscription_until": int(user["subscription_until"] or 0) if "subscription_until" in user.keys() else 0,
+        "has_subscription": user["email"].lower() == ADMIN_EMAIL or int(user["subscription_until"] or 0) > int(time.time()),
         "is_admin": user["email"].lower() == ADMIN_EMAIL,
     }
 
@@ -197,8 +224,11 @@ def public_user_json(user: sqlite3.Row) -> dict[str, Any]:
         "id": user["id"], "name": user["name"], "surname": user["surname"],
         "username": user["username"], "avatar": user["avatar"],
         "bio": user["bio"] if "bio" in user.keys() else "",
-        "developer_badge": bool(user["developer_badge"]) if "developer_badge" in user.keys() else False,
+        "developer_badge": (bool(user["developer_badge"]) if "developer_badge" in user.keys() else False) or user["email"].lower() == ADMIN_EMAIL,
         "partner_badge": bool(user["partner_badge"]) if "partner_badge" in user.keys() else False,
+        "internal_number": user["internal_number"] if "internal_number" in user.keys() else "",
+        "subscription_until": int(user["subscription_until"] or 0) if "subscription_until" in user.keys() else 0,
+        "has_subscription": user["email"].lower() == ADMIN_EMAIL or int(user["subscription_until"] or 0) > int(time.time()),
     }
 
 
@@ -236,8 +266,11 @@ class NewsPost(BaseModel):
 
 class SendMessage(BaseModel):
     recipient_id: str = Field(min_length=3, max_length=20)
-    text: str = Field(min_length=1, max_length=4000)
+    text: str = Field(default="", max_length=4000)
     reply_to_id: int | None = Field(default=None, ge=1)
+    media_url: str = Field(default="", max_length=500)
+    media_type: str = Field(default="", max_length=12)
+    caption: str = Field(default="", max_length=1000)
 
 
 @app.get("/health")
@@ -306,11 +339,16 @@ def register(data: RegisterUser):
         raise HTTPException(status_code=422, detail="Username: 4–20 символов, только латиница, цифры и _")
     user_id = "KM-" + secrets.token_hex(4).upper()
     now = int(time.time())
+    with db() as conn:
+        while True:
+            internal_number = str(secrets.randbelow(900000000) + 100000000)
+            if not conn.execute("SELECT 1 FROM users WHERE internal_number=?", (internal_number,)).fetchone():
+                break
     try:
         with db() as conn:
             conn.execute(
-                "INSERT INTO users(id,email,name,surname,username,avatar,created_at,last_seen) VALUES(?,?,?,?,?,?,?,?)",
-                (user_id, email, data.name.strip(), data.surname.strip(), username, data.avatar.strip(), now, now),
+                "INSERT INTO users(id,email,name,surname,username,avatar,created_at,last_seen,internal_number,subscription_until) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                (user_id, email, data.name.strip(), data.surname.strip(), username, data.avatar.strip(), now, now, internal_number, 0),
             )
             user = conn.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
     except sqlite3.IntegrityError:
@@ -448,12 +486,68 @@ def admin_badges(user_id: str, data: dict, user=Depends(current_user)):
     return {"ok": True, "developer": developer, "partner": partner}
 
 
+@app.post("/api/media/upload")
+async def upload_media(file: UploadFile = File(...), user=Depends(current_user)):
+    allowed = {
+        "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp",
+        "image/gif": ".gif", "video/mp4": ".mp4", "video/webm": ".webm",
+        "video/quicktime": ".mov"
+    }
+    content_type = (file.content_type or "").lower()
+    if content_type not in allowed:
+        raise HTTPException(status_code=415, detail="Поддерживаются JPG, PNG, WEBP, GIF, MP4, WEBM и MOV")
+    data = await file.read(12 * 1024 * 1024 + 1)
+    if not data or len(data) > 12 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Файл пустой или больше 12 МБ")
+    filename = uuid.uuid4().hex + allowed[content_type]
+    (MEDIA_DIR / filename).write_bytes(data)
+    return {"ok": True, "media_url": "/media/" + filename, "media_type": "video" if content_type.startswith("video/") else ("gif" if content_type == "image/gif" else "image")}
+
+
+@app.post("/api/typing/{peer_id}")
+def update_typing(peer_id: str, data: dict, user=Depends(current_user)):
+    peer_id = peer_id.strip().upper()
+    with db() as conn:
+        conn.execute(
+            "INSERT INTO typing_status(user_id,peer_id,updated_at) VALUES(?,?,?) "
+            "ON CONFLICT(user_id,peer_id) DO UPDATE SET updated_at=excluded.updated_at",
+            (user["id"], peer_id, int(time.time()) if data.get("typing", True) else 0),
+        )
+    return {"ok": True}
+
+
+@app.get("/api/typing/{peer_id}")
+def get_typing(peer_id: str, user=Depends(current_user)):
+    with db() as conn:
+        row = conn.execute(
+            "SELECT updated_at FROM typing_status WHERE user_id=? AND peer_id=?",
+            (peer_id.strip().upper(), user["id"]),
+        ).fetchone()
+    updated = int(row["updated_at"] or 0) if row else 0
+    return {"ok": True, "typing": updated >= int(time.time()) - 5}
+
+
+@app.post("/api/admin/subscription/{user_id}")
+def admin_subscription(user_id: str, data: dict, user=Depends(current_user)):
+    if user["email"].lower() != ADMIN_EMAIL:
+        raise HTTPException(status_code=403, detail="Только разработчик может выдавать подписку")
+    days = max(0, min(int(data.get("days", 0)), 3650))
+    until = int(time.time()) + days * 86400 if days else 0
+    with db() as conn:
+        cur = conn.execute("UPDATE users SET subscription_until=? WHERE id=?", (until, user_id.upper()))
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Пользователь не найден")
+    return {"ok": True, "subscription_until": until}
+
+
 @app.post("/api/messages/send")
 def send_message(data: SendMessage, user=Depends(current_user)):
     recipient_id = data.recipient_id.strip().upper()
     message_text = data.text.strip()
-    if not message_text:
+    if not message_text and not data.media_url:
         raise HTTPException(status_code=422, detail="Сообщение не может быть пустым")
+    if data.media_url and not data.media_url.startswith("/media/"):
+        raise HTTPException(status_code=422, detail="Неверный адрес вложения")
     if recipient_id == user["id"]:
         raise HTTPException(status_code=400, detail="Нельзя отправить сообщение самому себе")
     with db() as conn:
@@ -469,8 +563,8 @@ def send_message(data: SendMessage, user=Depends(current_user)):
             if not reply:
                 raise HTTPException(status_code=404, detail="Сообщение для ответа не найдено")
         cursor = conn.execute(
-            "INSERT INTO messages(sender_id,recipient_id,text,created_at,reply_to_id) VALUES(?,?,?,?,?)",
-            (user["id"], recipient_id, message_text, int(time.time()), reply_to_id),
+            "INSERT INTO messages(sender_id,recipient_id,text,created_at,reply_to_id,media_url,media_type,caption) VALUES(?,?,?,?,?,?,?,?)",
+            (user["id"], recipient_id, message_text, int(time.time()), reply_to_id, data.media_url, data.media_type, data.caption.strip()),
         )
         row = conn.execute("SELECT * FROM messages WHERE id=?", (cursor.lastrowid,)).fetchone()
     return {"ok": True, "message": dict(row)}
@@ -488,7 +582,7 @@ def get_messages(peer_id: str, after_id: int = 0, user=Depends(current_user)):
         rows = conn.execute(
             """
             SELECT m.id, m.sender_id, m.recipient_id, m.text, m.created_at,
-                   m.reaction, m.caption, m.read_at, m.reply_to_id,
+                   m.reaction, m.caption, m.read_at, m.reply_to_id, m.media_url, m.media_type,
                    COALESCE((SELECT r.text FROM messages r WHERE r.id=m.reply_to_id), '') AS reply_preview
             FROM messages m
             WHERE ((m.sender_id=? AND m.recipient_id=?) OR (m.sender_id=? AND m.recipient_id=?))
