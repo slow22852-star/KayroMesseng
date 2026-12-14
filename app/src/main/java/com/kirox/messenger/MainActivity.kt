@@ -1265,16 +1265,17 @@ private fun AddContactDialog(userId: String, onDismiss: () -> Unit, onAdd: (Stri
         title = { Text("Добавить контакт") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                Text("Введи KayroMess ID или @username пользователя.", color = Muted, fontSize = 13.sp)
-                OutlinedTextField(value = value, onValueChange = { value = it.filter { ch -> ch in 'A'..'Z' || ch in 'a'..'z' || ch in '0'..'9' || ch == '-' || ch == '_' || ch == '@' }.take(21); error = "" }, modifier = Modifier.fillMaxWidth(), label = { Text("Например, KM-A1B2C3D4") }, singleLine = true)
+                Text("Введи KayroMess ID, @username или внутренний номер из 9 цифр.", color = Muted, fontSize = 13.sp)
+                OutlinedTextField(value = value, onValueChange = { value = it.filter { ch -> ch in 'A'..'Z' || ch in 'a'..'z' || ch in '0'..'9' || ch == '-' || ch == '_' || ch == '@' }.take(21); error = "" }, modifier = Modifier.fillMaxWidth(), label = { Text("ID / @username / 9 цифр") }, singleLine = true)
                 if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
             }
         },
         confirmButton = { TextButton(enabled = !loading, onClick = {
             val normalized = value.trim()
-            val isUsername = normalized.startsWith("@") || normalized.matches(Regex("[A-Za-z0-9_]{4,20}"))
+            val isNumber = normalized.matches(Regex("\\d{9}"))
+            val isUsername = !isNumber && (normalized.startsWith("@") || normalized.matches(Regex("[A-Za-z0-9_]{4,20}")))
             when {
-                !isUsername && !normalized.uppercase(Locale.ROOT).matches(Regex("KM-[A-Z0-9]{8}")) -> error = "Введи ID KM-XXXXXXXX или @username"
+                !isNumber && !isUsername && !normalized.uppercase(Locale.ROOT).matches(Regex("KM-[A-Z0-9]{8}")) -> error = "Введи ID, @username или 9-значный номер"
                 normalized.uppercase(Locale.ROOT) == userId -> error = "Это твой собственный ID"
                 else -> {
                     loading = true
