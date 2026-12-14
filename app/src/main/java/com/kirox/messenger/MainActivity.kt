@@ -283,7 +283,7 @@ private fun KayroMessRoot() {
                     }
                     val current = chats.firstOrNull { it.id == selected.id }
                     if (current != null) {
-                        val merged = (current.messages + incoming).distinctBy { it.id }.sortedBy { it.id }
+                        val merged = (current.messages.filterNot { old -> incoming.any { it.id == old.id } } + incoming).sortedBy { it.id }
                         if (merged != current.messages) persist(chats.map { if (it.id == selected.id) it.copy(messages = merged) else it })
                         KayroApi.markRead(authToken, peerId)
                     }
