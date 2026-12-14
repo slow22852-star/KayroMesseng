@@ -100,7 +100,7 @@ internal object KayroApi {
 private class AuthApiException(message: String, val suggestions: List<String>) : IllegalStateException(message)
 
 @Composable
-internal fun AuthFlowScreen(onAuthenticated: (String, String, String, String, String) -> Unit) {
+internal fun AuthFlowScreen(onAuthenticated: (String, String, String, String, String, Boolean) -> Unit) {
     var stage by remember { mutableStateOf("email") }
     var email by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
@@ -173,7 +173,7 @@ internal fun AuthFlowScreen(onAuthenticated: (String, String, String, String, St
                                         stage = "profile"
                                     } else {
                                         val user = result.optJSONObject("user") ?: JSONObject()
-                                        onAuthenticated(result.optString("token"), user.optString("id"), user.optString("name"), user.optString("username"), user.optString("avatar"))
+                                        onAuthenticated(result.optString("token"), user.optString("id"), user.optString("name"), user.optString("username"), user.optString("avatar"), user.optBoolean("is_admin"))
                                     }
                                 }
                             }
