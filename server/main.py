@@ -198,14 +198,14 @@ class RegisterUser(BaseModel):
     name: str = Field(min_length=1, max_length=40)
     surname: str = Field(default="", max_length=50)
     username: str = Field(min_length=4, max_length=20, pattern=r"^[A-Za-z0-9_]+$")
-    avatar: str = Field(default="", max_length=300)
+    avatar: str = Field(default="", max_length=350000)
 
 
 class UpdateProfile(BaseModel):
     name: str = Field(min_length=1, max_length=40)
     surname: str = Field(default="", max_length=50)
     username: str = Field(min_length=4, max_length=20, pattern=r"^[A-Za-z0-9_]+$")
-    avatar: str = Field(default="", max_length=300)
+    avatar: str = Field(default="", max_length=350000)
 
 
 class NewsPost(BaseModel):
