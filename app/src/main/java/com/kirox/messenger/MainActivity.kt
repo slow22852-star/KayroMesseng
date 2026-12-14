@@ -679,8 +679,24 @@ private fun AddContactDialog(userId: String, onDismiss: () -> Unit, onAdd: (Stri
 
 @Composable
 private fun ProfileEditDialog(name: String, username: String, bio: String, onDismiss: () -> Unit, onSave: (String, String, String) -> Unit) {
-    var n by remember { mutableStateOf(name) }; var u by remember { mutableStateOf(username) }; var b by remember { mutableStateOf(bio) }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("Личные данные") }, text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedTextField(n, { n = it }, label = { Text("Имя") }, singleLine = true); OutlinedTextField(u, { u = it }, label = { Text("Юзернейм") }, prefix = { Text("@") }, singleLine = true); OutlinedTextField(b, { b = it }, label = { Text("О себе") }, minLines = 2) } }, confirmButton = { TextButton(onClick = { if (n.isNotBlank() && u.isNotBlank()) onSave(n.trim(), u.trim(), b.trim()) }) { Text("Сохранить") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } })
+    var n by remember { mutableStateOf(name) }
+    var u by remember { mutableStateOf(username) }
+    var b by remember { mutableStateOf(bio) }
+    val validUsername = u.matches(Regex("[A-Za-z0-9_]{4,20}"))
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Личные данные") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(n, { n = it.take(40) }, label = { Text("Имя") }, singleLine = true)
+                OutlinedTextField(u, { value -> u = value.filter { ch -> ch in 'a'..'z' || ch in 'A'..'Z' || ch in '0'..'9' || ch == '_' }.take(20) }, label = { Text("Юзернейм (от 4 символов)") }, prefix = { Text("@") }, singleLine = true)
+                if (!validUsername) Text("Только латиница, цифры и _. Минимум 4 символа.", color = MaterialTheme.colorScheme.error, fontSize = 11.sp)
+                OutlinedTextField(b, { b = it }, label = { Text("О себе") }, minLines = 2)
+            }
+        },
+        confirmButton = { TextButton(onClick = { if (n.isNotBlank() && validUsername) onSave(n.trim(), u.trim(), b.trim()) }, enabled = n.isNotBlank() && validUsername) { Text("Сохранить") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } }
+    )
 }
 
 @Composable
