@@ -164,7 +164,7 @@ internal fun AuthFlowScreen(onAuthenticated: (String, String, String, String, St
                             Spacer(Modifier.height(10.dp))
                             AuthField(surname, { surname = it.take(50) }, "Фамилия (необязательно)")
                             Spacer(Modifier.height(10.dp))
-                            AuthField(username, { username = it.filter { ch -> ch.isLetterOrDigit() || ch == '_' }.take(20); suggestions = emptyList(); error = "" }, "Username — от 4 символов", KeyboardType.Ascii)
+                            AuthField(username, { username = it.filter { ch -> ch in 'a'..'z' || ch in 'A'..'Z' || ch in '0'..'9' || ch == '_' }.take(20); suggestions = emptyList(); error = "" }, "Username — от 4 символов", KeyboardType.Ascii)
                             Text("Только латинские буквы, цифры и _", color = Color(0xFF8998AD), fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
                             if (suggestions.isNotEmpty()) {
                                 Text("Свободные варианты:", color = Color(0xFFAAB5C6), fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
