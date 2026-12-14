@@ -290,19 +290,27 @@ private fun KayroMessRoot() {
         }
     }
 
-    if (addContactOpen) AddContactDialog(userId = userId, onDismiss = { addContactOpen = false }) { contactId ->
+    if (addContactOpen) AddContactDialog(userId = userId, onDismiss = { addContactOpen = false }) { contactId, complete ->
         val normalized = contactId.trim().uppercase(Locale.ROOT)
-        val existing = chats.firstOrNull { it.subtitle == "ID: $normalized" }
-        if (existing != null) {
-            activeId = existing.id
-            addContactOpen = false
-            true
-        } else {
-            val contact = KMChat(System.currentTimeMillis(), "Пользователь $normalized", "Личный чат", "ID: $normalized")
-            persist(listOf(contact) + chats)
-            activeId = contact.id
-            addContactOpen = false
-            true
+        scope.launch {
+            try {
+                if (normalized == userId) throw IllegalStateException("Это твой собственный ID")
+                val response = KayroApi.lookupUser(authToken, normalized)
+                val user = response.optJSONObject("user") ?: JSONObject()
+                val foundId = user.optString("id")
+                val existing = chats.firstOrNull { it.subtitle.contains(foundId) }
+                if (existing != null) {
+                    activeId = existing.id
+                } else {
+                    val displayName = listOf(user.optString("name"), user.optString("surname")).filter { it.isNotBlank() }.joinToString(" ").ifBlank { "Пользователь" }
+                    val contact = KMChat(System.currentTimeMillis(), displayName, "Личный чат", "ID: " + foundId + " · @" + user.optString("username"))
+                    persist(listOf(contact) + chats)
+                    activeId = contact.id
+                }
+                complete(true, "")
+            } catch (e: Exception) {
+                complete(false, e.message ?: "Не удалось найти пользователя")
+            }
         }
     }
 
@@ -690,29 +698,35 @@ private fun CreateChatSheet(onDismiss: () -> Unit, onCreate: (String, String) ->
 }
 
 @Composable
-private fun AddContactDialog(userId: String, onDismiss: () -> Unit, onAdd: (String) -> Boolean) {
+private fun AddContactDialog(userId: String, onDismiss: () -> Unit, onAdd: (String, (Boolean, String) -> Unit) -> Unit) {
     var value by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
+    var loading by remember { mutableStateOf(false) }
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!loading) onDismiss() },
         title = { Text("Добавить контакт") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                Text("Введи KayroMess ID пользователя.", color = Muted, fontSize = 13.sp)
-                OutlinedTextField(value = value, onValueChange = { value = it.uppercase(Locale.ROOT).filter { ch -> ch.isLetterOrDigit() || ch == '-' }.take(20); error = "" }, modifier = Modifier.fillMaxWidth(), label = { Text("Например, KM-A1B2C3D4") }, singleLine = true)
+                Text("Введи KayroMess ID пользователя. Мы найдём его в общей базе.", color = Muted, fontSize = 13.sp)
+                OutlinedTextField(value = value, onValueChange = { value = it.uppercase(Locale.ROOT).filter { ch -> ch in 'A'..'Z' || ch in '0'..'9' || ch == '-' }.take(11); error = "" }, modifier = Modifier.fillMaxWidth(), label = { Text("Например, KM-A1B2C3D4") }, singleLine = true)
                 if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
-                Text("Сейчас контакт создаётся локально на этом устройстве. Для поиска другого пользователя по сети нужен сервер.", color = Muted, fontSize = 11.sp)
             }
         },
-        confirmButton = { TextButton(onClick = {
+        confirmButton = { TextButton(enabled = !loading, onClick = {
             val normalized = value.trim().uppercase(Locale.ROOT)
             when {
                 !normalized.matches(Regex("KM-[A-Z0-9]{8}")) -> error = "Проверь формат ID: KM-XXXXXXXX"
                 normalized == userId -> error = "Это твой собственный ID"
-                !onAdd(normalized) -> error = "Не удалось добавить контакт"
+                else -> {
+                    loading = true
+                    onAdd(normalized) { success, message ->
+                        loading = false
+                        if (success) onDismiss() else error = message
+                    }
+                }
             }
-        }) { Text("Открыть чат") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } }
+        }) { if (loading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Открыть чат") } },
+        dismissButton = { TextButton(enabled = !loading, onClick = onDismiss) { Text("Отмена") } }
     )
 }
 
