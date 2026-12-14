@@ -223,7 +223,7 @@ internal fun AuthFlowScreen(onAuthenticated: (String, String, String, String, St
                                 runRequest {
                                     val result = KayroApi.register(verificationToken, name.trim(), surname.trim(), username.trim(), avatar)
                                     val user = result.optJSONObject("user") ?: JSONObject()
-                                    onAuthenticated(result.optString("token"), user.optString("id"), user.optString("name"), user.optString("username"), user.optString("avatar"))
+                                    onAuthenticated(result.optString("token"), user.optString("id"), user.optString("name"), user.optString("username"), user.optString("avatar"), user.optBoolean("is_admin"))
                                 }
                             }
                             TextButton(onClick = { stage = "profile" }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Назад", color = AuthAccent) }
