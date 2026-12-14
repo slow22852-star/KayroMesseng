@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import json
@@ -102,7 +103,7 @@ def code_digest(email: str, code: str) -> str:
 
 def make_token(payload: dict[str, Any]) -> str:
     data = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode()
-    encoded = secrets.base64.urlsafe_b64encode(data).decode().rstrip("=")
+    encoded = base64.urlsafe_b64encode(data).decode().rstrip("=")
     signature = hmac.new(SECRET_KEY.encode(), encoded.encode(), hashlib.sha256).hexdigest()
     return f"{encoded}.{signature}"
 
@@ -114,7 +115,7 @@ def read_token(token: str) -> dict[str, Any]:
         if not hmac.compare_digest(signature, expected):
             raise ValueError("signature")
         padded = encoded + "=" * (-len(encoded) % 4)
-        payload = json.loads(secrets.base64.urlsafe_b64decode(padded.encode()))
+        payload = json.loads(base64.urlsafe_b64decode(padded.encode()))
         if int(payload.get("exp", 0)) < int(time.time()):
             raise ValueError("expired")
         return payload
@@ -233,9 +234,14 @@ def verify_code(data: VerifyCode):
             raise HTTPException(status_code=429, detail="Слишком много попыток. Запросите новый код.")
         if not hmac.compare_digest(row["code_hash"], code_digest(email, data.code)):
             conn.execute("UPDATE email_codes SET attempts=attempts+1 WHERE email=?", (email,))
-            raise HTTPException(status_code=400, detail="Неверный код")
-        conn.execute("DELETE FROM email_codes WHERE email=?", (email,))
-        user = conn.execute("SELECT * FROM users WHERE email=?", (email,)).fetchone()
+            invalid_code = True
+            user = None
+        else:
+            conn.execute("DELETE FROM email_codes WHERE email=?", (email,))
+            invalid_code = False
+            user = conn.execute("SELECT * FROM users WHERE email=?", (email,)).fetchone()
+    if invalid_code:
+        raise HTTPException(status_code=400, detail="Неверный код")
     if user:
         return {"ok": True, "needs_profile": False, "token": session_for(user), "user": user_json(user)}
     verify_token = make_token({"type": "verified_email", "email": email, "exp": now + 900})
