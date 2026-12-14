@@ -89,6 +89,14 @@ def init_db() -> None:
             created_at INTEGER NOT NULL,
             author_email TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS messages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            sender_id TEXT NOT NULL REFERENCES users(id),
+            recipient_id TEXT NOT NULL REFERENCES users(id),
+            text TEXT NOT NULL,
+            created_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_messages_pair ON messages(sender_id, recipient_id, id);
         """)
 
 
@@ -204,6 +212,10 @@ class NewsPost(BaseModel):
     title: str = Field(min_length=1, max_length=100)
     body: str = Field(min_length=1, max_length=5000)
 
+class SendMessage(BaseModel):
+    recipient_id: str = Field(min_length=3, max_length=20)
+    text: str = Field(min_length=1, max_length=4000)
+
 
 @app.get("/health")
 def health():
@@ -318,6 +330,49 @@ def user_by_id(user_id: str, user=Depends(current_user)):
     if not found:
         raise HTTPException(status_code=404, detail="Пользователь с таким ID не найден")
     return {"ok": True, "user": public_user_json(found)}
+
+
+@app.post("/api/messages/send")
+def send_message(data: SendMessage, user=Depends(current_user)):
+    recipient_id = data.recipient_id.strip().upper()
+    message_text = data.text.strip()
+    if not message_text:
+        raise HTTPException(status_code=422, detail="Сообщение не может быть пустым")
+    if recipient_id == user["id"]:
+        raise HTTPException(status_code=400, detail="Нельзя отправить сообщение самому себе")
+    with db() as conn:
+        recipient = conn.execute("SELECT id FROM users WHERE id=?", (recipient_id,)).fetchone()
+        if not recipient:
+            raise HTTPException(status_code=404, detail="Получатель не найден")
+        cursor = conn.execute(
+            "INSERT INTO messages(sender_id,recipient_id,text,created_at) VALUES(?,?,?,?)",
+            (user["id"], recipient_id, message_text, int(time.time())),
+        )
+        row = conn.execute("SELECT * FROM messages WHERE id=?", (cursor.lastrowid,)).fetchone()
+    return {"ok": True, "message": dict(row)}
+
+
+@app.get("/api/messages/{peer_id}")
+def get_messages(peer_id: str, after_id: int = 0, user=Depends(current_user)):
+    peer_id = peer_id.strip().upper()
+    if peer_id == user["id"]:
+        raise HTTPException(status_code=400, detail="Неверный собеседник")
+    with db() as conn:
+        peer = conn.execute("SELECT id FROM users WHERE id=?", (peer_id,)).fetchone()
+        if not peer:
+            raise HTTPException(status_code=404, detail="Собеседник не найден")
+        rows = conn.execute(
+            """
+            SELECT id, sender_id, recipient_id, text, created_at
+            FROM messages
+            WHERE ((sender_id=? AND recipient_id=?) OR (sender_id=? AND recipient_id=?))
+              AND id>?
+            ORDER BY id ASC
+            LIMIT 500
+            """,
+            (user["id"], peer_id, peer_id, user["id"], max(0, after_id)),
+        ).fetchall()
+    return {"ok": True, "items": [dict(row) for row in rows]}
 
 
 @app.get("/api/news")
