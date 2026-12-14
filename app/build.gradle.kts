@@ -14,10 +14,12 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "1.0"
+        buildConfigField("String", "API_BASE_URL", "\"${providers.gradleProperty("KAYROMESS_API_URL").orElse("https://YOUR-SERVER-DOMAIN").get()}\"")
     }
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     compileOptions {
