@@ -35,10 +35,10 @@ private val AuthPanel = Color(0xFF1A2536)
 private val AuthAccent = Color(0xFF7888F2)
 private val avatarColors = listOf(0xFF6878E8, 0xFF329DAB, 0xFF9B70D5, 0xFFDA8A55, 0xFF4E9B78, 0xFF637B9F)
 
-private object KayroApi {
-    private val base: String get() = BuildConfig.API_BASE_URL.trimEnd('/')
+internal object KayroApi {
+    private val base: String get() = BuildConfig.API_BASE_URL.trimEnd('/').ifBlank { "https://YOUR-SERVER-DOMAIN" }
 
-    private suspend fun post(path: String, body: JSONObject): JSONObject = withContext(Dispatchers.IO) {
+    private suspend fun post(path: String, body: JSONObject, token: String = ""): JSONObject = withContext(Dispatchers.IO) {
         if (base.contains("YOUR-SERVER-DOMAIN")) throw IllegalStateException("Сначала подключите адрес сервера KayroMess.")
         val connection = URL(base + path).openConnection() as HttpURLConnection
         connection.requestMethod = "POST"
@@ -46,6 +46,7 @@ private object KayroApi {
         connection.readTimeout = 20000
         connection.doOutput = true
         connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        if (token.isNotBlank()) connection.setRequestProperty("Authorization", "Bearer $token")
         try {
             connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             val stream = if (connection.responseCode in 200..299) connection.inputStream else connection.errorStream
@@ -66,6 +67,29 @@ private object KayroApi {
             connection.disconnect()
         }
     }
+
+    private suspend fun get(path: String, token: String): JSONObject = withContext(Dispatchers.IO) {
+        if (base.contains("YOUR-SERVER-DOMAIN") || base.isBlank()) throw IllegalStateException("Сначала подключите адрес сервера KayroMess.")
+        val connection = URL(base + path).openConnection() as HttpURLConnection
+        connection.requestMethod = "GET"
+        connection.connectTimeout = 12000
+        connection.readTimeout = 15000
+        connection.setRequestProperty("Authorization", "Bearer $token")
+        try {
+            val stream = if (connection.responseCode in 200..299) connection.inputStream else connection.errorStream
+            val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            val json = if (response.isBlank()) JSONObject() else JSONObject(response)
+            if (connection.responseCode !in 200..299) throw IllegalStateException(json.opt("detail")?.toString() ?: "Ошибка сервера")
+            json
+        } finally { connection.disconnect() }
+    }
+
+    suspend fun news(token: String) = get("/api/news", token)
+    suspend fun ping(token: String) = post("/api/presence/ping", JSONObject(), token)
+    suspend fun presence(token: String) = get("/api/presence", token)
+    suspend fun lookupUser(token: String, id: String) = get("/api/users/by-id/$id", token)
+    suspend fun publishNews(token: String, title: String, body: String) =
+        post("/api/admin/news", JSONObject().put("title", title).put("body", body), token)
 
     suspend fun requestCode(email: String) = post("/api/auth/request-code", JSONObject().put("email", email))
     suspend fun verifyCode(email: String, code: String) = post("/api/auth/verify-code", JSONObject().put("email", email).put("code", code))
