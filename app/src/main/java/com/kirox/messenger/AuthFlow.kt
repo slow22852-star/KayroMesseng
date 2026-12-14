@@ -127,6 +127,7 @@ internal object KayroApi {
     suspend fun ping(token: String) = post("/api/presence/ping", JSONObject(), token)
     suspend fun presence(token: String) = get("/api/presence", token)
     suspend fun lookupUser(token: String, id: String) = get("/api/users/by-id/$id", token)
+    suspend fun lookupUserByNumber(token: String, number: String) = get("/api/users/by-number/$number", token)
     suspend fun searchUsers(token: String, query: String) = get("/api/users/search?q=" + java.net.URLEncoder.encode(query, "UTF-8"), token)
     suspend fun inbox(token: String) = get("/api/chats", token)
     suspend fun markRead(token: String, peerId: String) = post("/api/messages/$peerId/read", JSONObject(), token)
