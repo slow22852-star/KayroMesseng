@@ -165,6 +165,13 @@ def user_json(user: sqlite3.Row) -> dict[str, Any]:
     }
 
 
+def public_user_json(user: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "id": user["id"], "name": user["name"], "surname": user["surname"],
+        "username": user["username"], "avatar": user["avatar"],
+    }
+
+
 def session_for(user: sqlite3.Row) -> str:
     return make_token({"type": "session", "sub": user["id"], "exp": int(time.time()) + SESSION_TTL})
 
@@ -310,7 +317,7 @@ def user_by_id(user_id: str, user=Depends(current_user)):
         found = conn.execute("SELECT * FROM users WHERE id=?", (user_id.upper(),)).fetchone()
     if not found:
         raise HTTPException(status_code=404, detail="Пользователь с таким ID не найден")
-    return {"ok": True, "user": user_json(found)}
+    return {"ok": True, "user": public_user_json(found)}
 
 
 @app.get("/api/news")
