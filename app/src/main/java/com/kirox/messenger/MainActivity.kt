@@ -26,6 +26,9 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.runtime.rememberInfiniteTransition
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -874,6 +877,20 @@ private fun UserProfilePage(user: JSONObject, online: Boolean, lastSeen: Long, o
 }
 
 @Composable
+private fun TypingIndicator() {
+    val transition = rememberInfiniteTransition(label = "typing-dots")
+    val a by transition.animateFloat(0.25f, 1f, infiniteRepeatable(tween(420), RepeatMode.Reverse), label = "typing-a")
+    val b by transition.animateFloat(0.25f, 1f, infiniteRepeatable(tween(420, delayMillis = 130), RepeatMode.Reverse), label = "typing-b")
+    val c by transition.animateFloat(0.25f, 1f, infiniteRepeatable(tween(420, delayMillis = 260), RepeatMode.Reverse), label = "typing-c")
+    Row(Modifier.padding(start = 68.dp, top = 5.dp, bottom = 5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(localized("печатает…"), color = Accent, fontSize = 11.sp)
+        listOf(a, b, c).forEach { alpha ->
+            Box(Modifier.size(5.dp).graphicsLayer(alpha = alpha).clip(CircleShape).background(Accent))
+        }
+    }
+}
+
+@Composable
 private fun InternalNumberDialog(number: String, onDismiss: () -> Unit) {
     var shown by remember { mutableStateOf("000000000") }
     LaunchedEffect(number) {
@@ -1027,7 +1044,7 @@ private fun ChatPage(chat: KMChat, draft: String, replyToId: Long?, deletingMess
             SpriteOrText("more_options", "···", 22)
         }
         AnimatedVisibility(peerTyping, enter = fadeIn(tween(160)), exit = fadeOut(tween(160))) {
-            Text(localized("печатает…"), color = Accent, fontSize = 11.sp, modifier = Modifier.padding(start = 68.dp, top = 3.dp, bottom = 2.dp))
+            TypingIndicator()
         }
         LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (chat.messages.isEmpty()) item { Box(Modifier.fillMaxWidth().padding(top = 150.dp), Alignment.Center) { Text(localized("Начните общение"), color = Muted, fontSize = 14.sp) } }
