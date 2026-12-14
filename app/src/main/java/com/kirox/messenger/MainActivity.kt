@@ -104,9 +104,11 @@ data class KMChat(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = AndroidColor.rgb(247, 248, 250)
-        window.navigationBarColor = AndroidColor.rgb(255, 255, 255)
-        window.decorView.systemUiVisibility = android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        darkPalette = getSharedPreferences("kayromess_v2", Context.MODE_PRIVATE).getBoolean("dark_theme", false)
+        val bars = if (darkPalette) AndroidColor.rgb(17, 23, 34) else AndroidColor.rgb(247, 248, 250)
+        window.statusBarColor = bars
+        window.navigationBarColor = bars
+        window.decorView.systemUiVisibility = if (darkPalette) 0 else android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         setContent { KayroMessRoot() }
     }
 }
