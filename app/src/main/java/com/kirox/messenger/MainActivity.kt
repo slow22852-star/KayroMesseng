@@ -73,11 +73,14 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
+import java.net.URL
 import java.util.Locale
 
 private var darkPalette by mutableStateOf(false)
@@ -1111,22 +1114,32 @@ private fun MessageBubble(message: KMMessage, highlighted: Boolean, onTap: () ->
 
 @Composable
 private fun MediaImage(uri: String, animated: Boolean) {
-    val parsed = remember(uri) { Uri.parse(uri) }
-    AndroidView(factory = { ctx ->
-        ImageView(ctx).apply {
-            adjustViewBounds = true
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            if (animated && Build.VERSION.SDK_INT >= 28) {
-                try {
-                    val drawable = ImageDecoder.decodeDrawable(ImageDecoder.createSource(ctx.contentResolver, parsed))
-                    setImageDrawable(drawable)
-                    if (drawable is AnimatedImageDrawable) drawable.start()
-                } catch (_: Exception) { setImageURI(parsed) }
-            } else setImageURI(parsed)
+    if (uri.startsWith("http://") || uri.startsWith("https://")) {
+        var bitmap by remember(uri) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+        LaunchedEffect(uri) {
+            bitmap = withContext(Dispatchers.IO) {
+                try { URL(uri).openStream().use { BitmapFactory.decodeStream(it)?.asImageBitmap() } }
+                catch (_: Exception) { null }
+            }
         }
-    }, update = { view ->
-        if (view.drawable == null) view.setImageURI(parsed)
-    }, modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp).clip(RoundedCornerShape(10.dp)))
+        if (bitmap != null) Image(bitmap!!, contentDescription = "Изображение", modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp).clip(RoundedCornerShape(10.dp)), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+        else Box(Modifier.fillMaxWidth().height(150.dp).background(Page, RoundedCornerShape(10.dp)), Alignment.Center) { Text("Загрузка фото…", color = Muted, fontSize = 11.sp) }
+    } else {
+        val parsed = remember(uri) { Uri.parse(uri) }
+        AndroidView(factory = { ctx ->
+            ImageView(ctx).apply {
+                adjustViewBounds = true
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                if (animated && Build.VERSION.SDK_INT >= 28) {
+                    try {
+                        val drawable = ImageDecoder.decodeDrawable(ImageDecoder.createSource(ctx.contentResolver, parsed))
+                        setImageDrawable(drawable)
+                        if (drawable is AnimatedImageDrawable) drawable.start()
+                    } catch (_: Exception) { setImageURI(parsed) }
+                } else setImageURI(parsed)
+            }
+        }, update = { view -> if (view.drawable == null) view.setImageURI(parsed) }, modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp).clip(RoundedCornerShape(10.dp)))
+    }
     if (animated) Text("GIF", color = Muted, fontSize = 9.sp)
 }
 
