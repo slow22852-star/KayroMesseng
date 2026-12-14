@@ -96,7 +96,8 @@ data class KMMessage(
     val forwardedFrom: String = "",
     val mediaUri: String = "",
     val mediaType: String = "",
-    val replyPreview: String = ""
+    val replyPreview: String = "",
+    val read: Boolean = false
 )
 
 data class KMChat(
@@ -236,6 +237,28 @@ private fun KayroMessRoot() {
     }
 
 
+    LaunchedEffect(authToken) {
+        while (true) {
+            try {
+                val items = KayroApi.inbox(authToken).optJSONArray("items") ?: JSONArray()
+                for (i in 0 until items.length()) {
+                    val entry = items.getJSONObject(i)
+                    val user = entry.optJSONObject("user") ?: continue
+                    val peerId = user.optString("id")
+                    val existing = chats.firstOrNull { it.subtitle.contains(peerId) }
+                    if (existing == null && peerId.isNotBlank()) {
+                        val title = listOf(user.optString("name"), user.optString("surname")).filter { it.isNotBlank() }.joinToString(" ").ifBlank { "Пользователь" }
+                        val created = KMChat(System.currentTimeMillis() + i, title, "Личный чат", "ID: " + peerId + " · @" + user.optString("username"), avatar = user.optString("avatar"))
+                        persist(listOf(created) + chats)
+                    } else if (existing != null && existing.avatar.isBlank() && user.optString("avatar").isNotBlank()) {
+                        persist(chats.map { if (it.id == existing.id) it.copy(avatar = user.optString("avatar")) else it })
+                    }
+                }
+            } catch (_: Exception) { }
+            delay(1800)
+        }
+    }
+
     LaunchedEffect(authToken, activeId) {
         val selected = chats.firstOrNull { it.id == activeId }
         val peerId = selected?.let { Regex("ID:\\s*(KM-[A-Z0-9]{8})").find(it.subtitle)?.groupValues?.get(1) }
@@ -247,15 +270,17 @@ private fun KayroMessRoot() {
                     val incoming = (0 until items.length()).map { index ->
                         val item = items.getJSONObject(index)
                         KMMessage(item.optLong("id"), item.optString("text"), item.optString("sender_id") == userId,
-                            SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(item.optLong("created_at") * 1000L)))
+                            SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(item.optLong("created_at") * 1000L)),
+                            reaction = item.optString("reaction"), read = item.optLong("read_at") > 0)
                     }
                     val current = chats.firstOrNull { it.id == selected.id }
                     if (current != null) {
                         val merged = (current.messages + incoming).distinctBy { it.id }.sortedBy { it.id }
                         if (merged != current.messages) persist(chats.map { if (it.id == selected.id) it.copy(messages = merged) else it })
+                        KayroApi.markRead(authToken, peerId)
                     }
                 } catch (_: Exception) { }
-                delay(2500)
+                delay(1000)
             }
         }
     }
@@ -379,9 +404,15 @@ private fun KayroMessRoot() {
         val normalized = contactId.trim().uppercase(Locale.ROOT)
         scope.launch {
             try {
-                if (normalized == userId) throw IllegalStateException("Это твой собственный ID")
-                val response = KayroApi.lookupUser(authToken, normalized)
-                val user = response.optJSONObject("user") ?: JSONObject()
+                if (normalized.uppercase(Locale.ROOT) == userId) throw IllegalStateException("Это твой собственный ID")
+                val user = if (normalized.startsWith("@") || normalized.matches(Regex("[A-Za-z0-9_]{4,20}"))) {
+                    val query = normalized.removePrefix("@")
+                    val results = KayroApi.searchUsers(authToken, query).optJSONArray("items") ?: JSONArray()
+                    (0 until results.length()).map { results.getJSONObject(it) }.firstOrNull { it.optString("username").equals(query, true) }
+                        ?: throw IllegalStateException("Пользователь с таким @username не найден")
+                } else {
+                    KayroApi.lookupUser(authToken, normalized.uppercase(Locale.ROOT)).optJSONObject("user") ?: JSONObject()
+                }
                 val foundId = user.optString("id")
                 val existing = chats.firstOrNull { it.subtitle.contains(foundId) }
                 if (existing != null) {
@@ -408,7 +439,13 @@ private fun KayroMessRoot() {
 
     selectedMessage?.let { (chatId, message) ->
         MessageActionsSheet(message, onDismiss = { selectedMessage = null },
-            onReact = { reaction -> updateMessage(chatId, message.copy(reaction = if (message.reaction == reaction) "" else reaction)); selectedMessage = null },
+            onReact = { reaction ->
+                val next = if (message.reaction == reaction) "" else reaction
+                updateMessage(chatId, message.copy(reaction = next))
+                val peerId = chats.firstOrNull { it.id == chatId }?.let { Regex("ID:\\s*(KM-[A-Z0-9]{8})").find(it.subtitle)?.groupValues?.get(1) }
+                if (peerId != null) scope.launch { try { KayroApi.setReaction(authToken, message.id, next) } catch (e: Exception) { Toast.makeText(context, e.message ?: "Реакция не синхронизирована", Toast.LENGTH_SHORT).show() } }
+                selectedMessage = null
+            },
             onReply = { replyToId = message.id; activeId = chatId; selectedMessage = null },
             onEdit = { if (message.mine) editor = chatId to message; selectedMessage = null },
             onDelete = { persist(chats.map { c -> if (c.id == chatId) c.copy(messages = c.messages.filterNot { it.id == message.id }) else c }); selectedMessage = null },
@@ -704,7 +741,7 @@ private fun MessageBubble(message: KMMessage, highlighted: Boolean, onTap: () ->
                 "sticker" -> Box(Modifier.fillMaxWidth().padding(vertical = 10.dp), Alignment.Center) { Text(message.text, color = Accent, fontSize = 26.sp, fontWeight = FontWeight.Bold) }
             }
             if (message.text.isNotBlank() && message.mediaType != "sticker") Text(message.text, color = Ink, fontSize = 15.sp, lineHeight = 20.sp)
-            Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) { if (message.edited) Text("изм. ", color = Muted, fontSize = 9.sp); Text(message.time, color = Muted, fontSize = 10.sp) }
+            Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) { if (message.edited) Text("изм. ", color = Muted, fontSize = 9.sp); Text(message.time, color = Muted, fontSize = 10.sp); if (message.mine) Text(if (message.read) "  ✓✓" else "  ✓", color = if (message.read) Accent else Muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
         }
         if (message.reaction.isNotBlank()) Text(message.reaction, Modifier.padding(horizontal = 8.dp).offset(y = (-3).dp), fontSize = 14.sp)
     }
@@ -820,16 +857,17 @@ private fun AddContactDialog(userId: String, onDismiss: () -> Unit, onAdd: (Stri
         title = { Text("Добавить контакт") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                Text("Введи KayroMess ID пользователя. Мы найдём его в общей базе.", color = Muted, fontSize = 13.sp)
-                OutlinedTextField(value = value, onValueChange = { value = it.uppercase(Locale.ROOT).filter { ch -> ch in 'A'..'Z' || ch in '0'..'9' || ch == '-' }.take(11); error = "" }, modifier = Modifier.fillMaxWidth(), label = { Text("Например, KM-A1B2C3D4") }, singleLine = true)
+                Text("Введи KayroMess ID или @username пользователя.", color = Muted, fontSize = 13.sp)
+                OutlinedTextField(value = value, onValueChange = { value = it.filter { ch -> ch in 'A'..'Z' || ch in 'a'..'z' || ch in '0'..'9' || ch == '-' || ch == '_' || ch == '@' }.take(21); error = "" }, modifier = Modifier.fillMaxWidth(), label = { Text("Например, KM-A1B2C3D4") }, singleLine = true)
                 if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
             }
         },
         confirmButton = { TextButton(enabled = !loading, onClick = {
-            val normalized = value.trim().uppercase(Locale.ROOT)
+            val normalized = value.trim()
+            val isUsername = normalized.startsWith("@") || normalized.matches(Regex("[A-Za-z0-9_]{4,20}"))
             when {
-                !normalized.matches(Regex("KM-[A-Z0-9]{8}")) -> error = "Проверь формат ID: KM-XXXXXXXX"
-                normalized == userId -> error = "Это твой собственный ID"
+                !isUsername && !normalized.uppercase(Locale.ROOT).matches(Regex("KM-[A-Z0-9]{8}")) -> error = "Введи ID KM-XXXXXXXX или @username"
+                normalized.uppercase(Locale.ROOT) == userId -> error = "Это твой собственный ID"
                 else -> {
                     loading = true
                     onAdd(normalized) { success, message ->
@@ -946,7 +984,7 @@ private fun saveChats(prefs: android.content.SharedPreferences, chats: List<KMCh
     chats.forEach { chat ->
         val obj = JSONObject().put("id", chat.id).put("title", chat.title).put("kind", chat.kind).put("subtitle", chat.subtitle).put("avatar", chat.avatar)
         val messages = JSONArray()
-        chat.messages.forEach { m -> messages.put(JSONObject().put("id", m.id).put("text", m.text).put("mine", m.mine).put("time", m.time).put("reaction", m.reaction).put("reply", m.reply).put("edited", m.edited).put("replyToId", m.replyToId ?: JSONObject.NULL).put("forwardedFrom", m.forwardedFrom).put("mediaUri", m.mediaUri).put("mediaType", m.mediaType).put("replyPreview", m.replyPreview)) }
+        chat.messages.forEach { m -> messages.put(JSONObject().put("id", m.id).put("text", m.text).put("mine", m.mine).put("time", m.time).put("reaction", m.reaction).put("reply", m.reply).put("edited", m.edited).put("replyToId", m.replyToId ?: JSONObject.NULL).put("forwardedFrom", m.forwardedFrom).put("mediaUri", m.mediaUri).put("mediaType", m.mediaType).put("replyPreview", m.replyPreview).put("read", m.read)) }
         obj.put("messages", messages); array.put(obj)
     }
     prefs.edit().putString("chats", array.toString()).apply()
@@ -961,7 +999,7 @@ private fun loadChats(prefs: android.content.SharedPreferences): List<KMChat> {
             val o = array.getJSONObject(i); val messagesJson = o.optJSONArray("messages") ?: JSONArray()
             val messages = (0 until messagesJson.length()).map { j ->
                 val m = messagesJson.getJSONObject(j); val replyId = if (m.isNull("replyToId")) null else m.optLong("replyToId")
-                KMMessage(m.optLong("id"), m.optString("text"), m.optBoolean("mine"), m.optString("time"), m.optString("reaction"), m.optString("reply"), m.optBoolean("edited"), replyId, m.optString("forwardedFrom"), m.optString("mediaUri"), m.optString("mediaType"), m.optString("replyPreview"))
+                KMMessage(m.optLong("id"), m.optString("text"), m.optBoolean("mine"), m.optString("time"), m.optString("reaction"), m.optString("reply"), m.optBoolean("edited"), replyId, m.optString("forwardedFrom"), m.optString("mediaUri"), m.optString("mediaType"), m.optString("replyPreview"), m.optBoolean("read"))
             }
             KMChat(o.optLong("id"), o.optString("title"), o.optString("kind"), o.optString("subtitle"), messages, o.optString("avatar"))
         }
