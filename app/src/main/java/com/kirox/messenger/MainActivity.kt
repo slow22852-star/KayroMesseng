@@ -176,6 +176,12 @@ private fun KayroMessRoot() {
     var profileBio by rememberSaveable { mutableStateOf(prefs.getString("bio", "") ?: "") }
     var profileAvatar by rememberSaveable { mutableStateOf(prefs.getString("avatar", "") ?: "") }
     var profileEdit by remember { mutableStateOf(false) }
+    var developerBadge by remember { mutableStateOf(false) }
+    var partnerBadge by remember { mutableStateOf(false) }
+    var badgeManagerOpen by remember { mutableStateOf(false) }
+    var badgeTarget by remember { mutableStateOf("") }
+    var badgeDeveloper by remember { mutableStateOf(false) }
+    var badgePartner by remember { mutableStateOf(false) }
     var draft by rememberSaveable { mutableStateOf("") }
     var replyToId by rememberSaveable { mutableStateOf<Long?>(null) }
     var settingsPage by rememberSaveable { mutableStateOf("") }
@@ -195,6 +201,8 @@ private fun KayroMessRoot() {
     LaunchedEffect(authToken) {
         try {
             val currentProfile = KayroApi.profileMe(authToken).optJSONObject("user") ?: JSONObject()
+            developerBadge = currentProfile.optBoolean("developer_badge")
+            partnerBadge = currentProfile.optBoolean("partner_badge")
             prefs.edit().putString("surname", currentProfile.optString("surname")).apply()
             if (currentProfile.optString("avatar").isNotBlank()) {
                 profileAvatar = currentProfile.optString("avatar")
@@ -387,7 +395,7 @@ private fun KayroMessRoot() {
                                     onHideLastSeen = { hideLastSeen = it; prefs.edit().putBoolean("hide_last_seen", it).apply() }
                                 )
                             } else when (page) {
-                                "Профиль" -> ProfilePage(profileName, profileUsername, profileBio, profileAvatar, userId, isAdmin, serverConnected, onCopyId = { clipboard.setText(AnnotatedString(userId)) }, onEdit = { profileEdit = true }, onAvatarClick = { avatarPicker.launch("image/*") }, onPublishNews = { adminNewsOpen = true }, onOptionClick = { settingsPage = it })
+                                "Профиль" -> ProfilePage(profileName, profileUsername, profileBio, profileAvatar, userId, isAdmin, serverConnected, developerBadge, partnerBadge, onCopyId = { clipboard.setText(AnnotatedString(userId)) }, onEdit = { profileEdit = true }, onAvatarClick = { avatarPicker.launch("image/*") }, onPublishNews = { adminNewsOpen = true }, onManageBadges = { badgeManagerOpen = true }, onOptionClick = { settingsPage = it })
                                 "Контакты" -> ContactsPage(chats.filter { it.kind == "Личный чат" }, onOpen = { activeId = it.id }, onAdd = { addContactOpen = true })
                                 "Каналы" -> MainListPage("Каналы", chats.filter { it.kind == "Канал" || it.kind == "Группа" }, { activeId = it.id }, { createOpen = true }, showSearch = false)
                                 else -> MainListPage("KayroMess", chats.filter { it.title.contains(search, true) || it.subtitle.contains(search, true) }, { activeId = it.id }, { createOpen = true }, search, { search = it }, showSearch = true, statusLine = if (serverConnected) "Сейчас онлайн: $onlineCount" else "Подключаемся к серверу…")
@@ -475,6 +483,21 @@ private fun KayroMessRoot() {
     }
 
     editor?.let { (chatId, old) -> EditMessageDialog(old.text, onDismiss = { editor = null }) { newText -> updateMessage(chatId, old.copy(text = newText, edited = true)); editor = null } }
+
+    if (badgeManagerOpen && isAdmin) AlertDialog(
+        onDismissRequest = { badgeManagerOpen = false },
+        title = { Text("Статусы KayroMess") },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Выдавать статусы можно только через аккаунт разработчика.", color = Muted, fontSize = 12.sp)
+            OutlinedTextField(value = badgeTarget, onValueChange = { badgeTarget = it.uppercase(Locale.ROOT).take(11) }, label = { Text("ID пользователя KM-XXXXXXXX") }, singleLine = true)
+            Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(badgeDeveloper, { badgeDeveloper = it }); Text("Галочка разработчика") }
+            Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(badgePartner, { badgePartner = it }); Text("Значок партнёра") }
+        } },
+        confirmButton = { TextButton(onClick = {
+            scope.launch { try { KayroApi.setBadges(authToken, badgeTarget.trim(), badgeDeveloper, badgePartner); Toast.makeText(context, "Статусы обновлены", Toast.LENGTH_SHORT).show(); badgeManagerOpen = false } catch (e: Exception) { Toast.makeText(context, e.message ?: "Не удалось обновить статусы", Toast.LENGTH_LONG).show() } }
+        }, enabled = badgeTarget.matches(Regex("KM-[A-Z0-9]{8}"))) { Text("Сохранить") } },
+        dismissButton = { TextButton(onClick = { badgeManagerOpen = false }) { Text("Отмена") } }
+    )
 
     if (adminNewsOpen && isAdmin) NewsComposeDialog(
         error = adminNewsError,
@@ -574,7 +597,7 @@ private fun ContactsPage(contacts: List<KMChat>, onOpen: (KMChat) -> Unit, onAdd
 }
 
 @Composable
-private fun ProfilePage(name: String, username: String, bio: String, avatar: String, userId: String, isAdmin: Boolean, serverConnected: Boolean, onCopyId: () -> Unit, onEdit: () -> Unit, onAvatarClick: () -> Unit, onPublishNews: () -> Unit, onOptionClick: (String) -> Unit) {
+private fun ProfilePage(name: String, username: String, bio: String, avatar: String, userId: String, isAdmin: Boolean, serverConnected: Boolean, developerBadge: Boolean, partnerBadge: Boolean, onCopyId: () -> Unit, onEdit: () -> Unit, onAvatarClick: () -> Unit, onPublishNews: () -> Unit, onManageBadges: () -> Unit, onOptionClick: (String) -> Unit) {
     val avatarBitmap = remember(avatar) { decodeAvatar(avatar) }
     Column(Modifier.fillMaxSize().background(Page).verticalScroll(rememberScrollState())) {
         Text("Профиль", Modifier.padding(start = 20.dp, top = 22.dp, bottom = 18.dp), fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Ink)
@@ -584,7 +607,13 @@ private fun ProfilePage(name: String, username: String, bio: String, avatar: Str
                 else Text(name.take(1).uppercase(), fontSize = 30.sp, color = Accent, fontWeight = FontWeight.Bold)
             }
             TextButton(onClick = onAvatarClick) { Text("Изменить аватар") }
-            Spacer(Modifier.height(4.dp)); Text(name, fontSize = 19.sp, color = Ink, fontWeight = FontWeight.Bold); Text("@$username", color = Accent, fontSize = 13.sp)
+            Spacer(Modifier.height(4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(name, fontSize = 19.sp, color = Ink, fontWeight = FontWeight.Bold)
+                if (developerBadge) BadgeMark("dev")
+                if (partnerBadge) BadgeMark("partner")
+            }
+            Text("@$username", color = Accent, fontSize = 13.sp)
             if (bio.isNotBlank()) Text(bio, color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 7.dp))
             Spacer(Modifier.height(14.dp))
             Surface(color = Page, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
@@ -595,7 +624,7 @@ private fun ProfilePage(name: String, username: String, bio: String, avatar: Str
             }
             Text(if (serverConnected) "Твой ID доступен для поиска и добавления контактов." else "Поиск пользователей станет доступен после подключения сервера.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 9.dp))
             Spacer(Modifier.height(16.dp)); OutlinedButton(onClick = onEdit, shape = RoundedCornerShape(12.dp)) { SpriteOrText("edit_profile", "✎", 17); Spacer(Modifier.width(7.dp)); Text("Изменить профиль") }
-            if (isAdmin) { Spacer(Modifier.height(10.dp)); Button(onClick = onPublishNews, shape = RoundedCornerShape(12.dp)) { Text("Опубликовать новость") } }
+            if (isAdmin) { Spacer(Modifier.height(10.dp)); Button(onClick = onPublishNews, shape = RoundedCornerShape(12.dp)) { Text("Опубликовать новость") }; Spacer(Modifier.height(8.dp)); OutlinedButton(onClick = onManageBadges, shape = RoundedCornerShape(12.dp)) { Text("Выдать галочку / партнёрский знак") } }
         }
         Spacer(Modifier.height(12.dp))
         Column(Modifier.background(SurfaceWhite).fillMaxWidth().padding(horizontal = 18.dp)) {
@@ -607,6 +636,15 @@ private fun ProfilePage(name: String, username: String, bio: String, avatar: Str
             ProfileItem("gift", "Kayro Coins", "Внутренние подарки") { onOptionClick("Kayro Coins") }
             ProfileItem("about_info", "О приложении", "KayroMess") { onOptionClick("О приложении") }
         }
+    }
+}
+
+
+@Composable
+private fun BadgeMark(type: String) {
+    val isDev = type == "dev"
+    Box(Modifier.size(if (isDev) 17.dp else 18.dp).clip(CircleShape).background(if (isDev) Color(0xFF287EDB) else Color(0xFF138A82)), Alignment.Center) {
+        Text(if (isDev) "✓" else "✦", color = Color.White, fontSize = if (isDev) 11.sp else 10.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -688,8 +726,10 @@ private fun ChatPage(chat: KMChat, draft: String, replyToId: Long?, onDraft: (St
     Column(Modifier.fillMaxSize().background(Page)) {
         Row(Modifier.fillMaxWidth().background(SurfaceWhite).padding(horizontal = 12.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("‹", Modifier.clickable { onBack() }.padding(horizontal = 9.dp), fontSize = 31.sp, color = Ink)
-            Box(Modifier.size(42.dp).clip(CircleShape).background(PaleAccent), Alignment.Center) { Text(chat.title.take(1).uppercase(), color = Accent, fontWeight = FontWeight.Bold) }
-            Column(Modifier.weight(1f).clickable { onTitleTap() }.padding(start = 10.dp)) { Text(chat.title, fontWeight = FontWeight.SemiBold, color = Ink, fontSize = 16.sp); Text(chat.kind, color = Muted, fontSize = 11.sp) }
+            val chatAvatar = remember(chat.avatar) { decodeAvatar(chat.avatar) }
+            if (chatAvatar != null) Image(chatAvatar, contentDescription = "Аватар собеседника", modifier = Modifier.size(42.dp).clip(CircleShape), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+            else Box(Modifier.size(42.dp).clip(CircleShape).background(PaleAccent), Alignment.Center) { Text(chat.title.take(1).uppercase(), color = Accent, fontWeight = FontWeight.Bold) }
+            Column(Modifier.weight(1f).clickable { onTitleTap() }.padding(start = 10.dp)) { Text(chat.title, fontWeight = FontWeight.SemiBold, color = Ink, fontSize = 16.sp); Text(chat.subtitle.substringAfter("·", chat.kind).trim(), color = Muted, fontSize = 11.sp) }
             SpriteOrText("more_options", "···", 22)
         }
         LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
