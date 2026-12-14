@@ -449,7 +449,7 @@ private fun ContactsPage(contacts: List<KMChat>, onOpen: (KMChat) -> Unit, onAdd
 }
 
 @Composable
-private fun ProfilePage(name: String, username: String, bio: String, userId: String, onCopyId: () -> Unit, onEdit: () -> Unit, onOptionClick: (String) -> Unit) {
+private fun ProfilePage(name: String, username: String, bio: String, userId: String, isAdmin: Boolean, onCopyId: () -> Unit, onEdit: () -> Unit, onPublishNews: () -> Unit, onOptionClick: (String) -> Unit) {
     Column(Modifier.fillMaxSize().background(Page).verticalScroll(rememberScrollState())) {
         Text("Профиль", Modifier.padding(start = 20.dp, top = 22.dp, bottom = 18.dp), fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Ink)
         Column(Modifier.fillMaxWidth().background(SurfaceWhite).padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -465,6 +465,7 @@ private fun ProfilePage(name: String, username: String, bio: String, userId: Str
             }
             Text("ID пока работает в локальном режиме. Поиск пользователей между устройствами появится после подключения сервера.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 9.dp))
             Spacer(Modifier.height(16.dp)); OutlinedButton(onClick = onEdit, shape = RoundedCornerShape(12.dp)) { SpriteOrText("edit_profile", "✎", 17); Spacer(Modifier.width(7.dp)); Text("Изменить профиль") }
+            if (isAdmin) { Spacer(Modifier.height(10.dp)); Button(onClick = onPublishNews, shape = RoundedCornerShape(12.dp)) { Text("Опубликовать новость") } }
         }
         Spacer(Modifier.height(12.dp))
         Column(Modifier.background(SurfaceWhite).fillMaxWidth().padding(horizontal = 18.dp)) {
@@ -767,6 +768,26 @@ private fun ProfileEditDialog(name: String, username: String, bio: String, onDis
             }
         },
         confirmButton = { TextButton(onClick = { if (n.isNotBlank() && validUsername) onSave(n.trim(), u.trim(), b.trim()) }, enabled = n.isNotBlank() && validUsername) { Text("Сохранить") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } }
+    )
+}
+
+@Composable
+private fun NewsComposeDialog(error: String, onDismiss: () -> Unit, onPublish: (String, String) -> Unit) {
+    var title by remember { mutableStateOf("") }
+    var body by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Новость KayroMess") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(title, { title = it.take(100) }, modifier = Modifier.fillMaxWidth(), label = { Text("Заголовок") }, singleLine = true)
+                OutlinedTextField(body, { body = it.take(5000) }, modifier = Modifier.fillMaxWidth(), label = { Text("Текст новости") }, minLines = 4)
+                if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                Text("Публикация будет доступна всем пользователям после подключения к серверу.", color = Muted, fontSize = 11.sp)
+            }
+        },
+        confirmButton = { TextButton(enabled = title.isNotBlank() && body.isNotBlank(), onClick = { onPublish(title.trim(), body.trim()) }) { Text("Опубликовать") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } }
     )
 }
