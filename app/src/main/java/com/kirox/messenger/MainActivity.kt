@@ -60,6 +60,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.font.FontWeight
@@ -710,6 +711,42 @@ private fun ProfilePage(name: String, username: String, bio: String, avatar: Str
 
 
 @Composable
+private fun UserProfilePage(user: JSONObject, online: Boolean, lastSeen: Long, onBack: () -> Unit) {
+    val avatar = remember(user.optString("avatar")) { decodeAvatar(user.optString("avatar")) }
+    val fullName = listOf(user.optString("name"), user.optString("surname")).filter { it.isNotBlank() }.joinToString(" ").ifBlank { "Пользователь" }
+    val status = if (online) "В сети" else if (lastSeen > 0) "Был(а) в сети " + SimpleDateFormat("dd.MM.yyyy в HH:mm", Locale.getDefault()).format(Date(lastSeen * 1000L)) else "Время посещения неизвестно"
+    Column(Modifier.fillMaxSize().background(Page)) {
+        Row(Modifier.fillMaxWidth().background(SurfaceWhite).padding(horizontal = 16.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("‹", Modifier.clickable { onBack() }.padding(horizontal = 8.dp), color = Ink, fontSize = 30.sp)
+            Text("Профиль", color = Ink, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Column(Modifier.fillMaxWidth().background(SurfaceWhite).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.size(104.dp), Alignment.BottomEnd) {
+                if (avatar != null) Image(avatar, contentDescription = "Аватар пользователя", modifier = Modifier.fillMaxSize().clip(CircleShape), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                else Box(Modifier.fillMaxSize().clip(CircleShape).background(PaleAccent), Alignment.Center) { Text(fullName.take(1).uppercase(), color = Accent, fontSize = 36.sp, fontWeight = FontWeight.Bold) }
+                if (online) Box(Modifier.size(18.dp).clip(CircleShape).background(Color(0xFF25B66A)).border(2.dp, SurfaceWhite, CircleShape))
+            }
+            Spacer(Modifier.height(15.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                Text(fullName, color = Ink, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                if (user.optBoolean("developer_badge")) BadgeMark("dev")
+                if (user.optBoolean("partner_badge")) BadgeMark("partner")
+            }
+            Text("@${user.optString("username")}", color = Accent, fontSize = 14.sp, textDecoration = TextDecoration.Underline)
+            Text(status, color = if (online) Color(0xFF229B5B) else Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+            if (user.optString("bio").isNotBlank()) Text(user.optString("bio"), color = Ink, fontSize = 14.sp, modifier = Modifier.padding(top = 15.dp))
+            Spacer(Modifier.height(20.dp))
+            Surface(color = Page, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(15.dp)) {
+                    Text("KayroMess ID", color = Muted, fontSize = 11.sp)
+                    Text(user.optString("id"), color = Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun BadgeMark(type: String) {
     val isDev = type == "dev"
     Box(Modifier.size(if (isDev) 17.dp else 18.dp).clip(CircleShape).background(if (isDev) Color(0xFF287EDB) else Color(0xFF138A82)), Alignment.Center) {
@@ -796,8 +833,11 @@ private fun ChatPage(chat: KMChat, draft: String, replyToId: Long?, deletingMess
         Row(Modifier.fillMaxWidth().background(SurfaceWhite).padding(horizontal = 12.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("‹", Modifier.clickable { onBack() }.padding(horizontal = 9.dp), fontSize = 31.sp, color = Ink)
             val chatAvatar = remember(chat.avatar) { decodeAvatar(chat.avatar) }
-            if (chatAvatar != null) Image(chatAvatar, contentDescription = "Аватар собеседника", modifier = Modifier.size(42.dp).clip(CircleShape), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
-            else Box(Modifier.size(42.dp).clip(CircleShape).background(PaleAccent), Alignment.Center) { Text(chat.title.take(1).uppercase(), color = Accent, fontWeight = FontWeight.Bold) }
+            Box(Modifier.size(42.dp).clip(CircleShape).clickable { onTitleTap() }, Alignment.Center) {
+                if (chatAvatar != null) Image(chatAvatar, contentDescription = "Аватар собеседника", modifier = Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                else Box(Modifier.fillMaxSize().background(PaleAccent), Alignment.Center) { Text(chat.title.take(1).uppercase(), color = Accent, fontWeight = FontWeight.Bold) }
+                if (peerOnline) Box(Modifier.align(Alignment.BottomEnd).size(11.dp).clip(CircleShape).background(Color(0xFF25B66A)).border(1.5.dp, SurfaceWhite, CircleShape))
+            }
             Column(Modifier.weight(1f).clickable { onTitleTap() }.padding(start = 10.dp)) { Text(chat.title, fontWeight = FontWeight.SemiBold, color = Ink, fontSize = 16.sp); Text(chat.subtitle.substringAfter("·", chat.kind).trim(), color = Muted, fontSize = 11.sp) }
             SpriteOrText("more_options", "···", 22)
         }
@@ -855,7 +895,25 @@ private fun MessageBubble(message: KMMessage, highlighted: Boolean, onTap: () ->
                 "video" -> MediaVideo(message.mediaUri)
                 "sticker" -> Box(Modifier.fillMaxWidth().padding(vertical = 10.dp), Alignment.Center) { Text(message.text, color = Accent, fontSize = 26.sp, fontWeight = FontWeight.Bold) }
             }
-            if (message.text.isNotBlank() && message.mediaType != "sticker") Text(message.text, color = Ink, fontSize = 15.sp, lineHeight = 20.sp)
+            if (message.text.isNotBlank() && message.mediaType != "sticker") {
+                val richText = buildAnnotatedString {
+                    val regex = Regex("@([A-Za-z0-9_]{4,20})")
+                    var cursor = 0
+                    regex.findAll(message.text).forEach { match ->
+                        append(message.text.substring(cursor, match.range.first))
+                        pushStringAnnotation(tag = "username", annotation = match.groupValues[1])
+                        withStyle(SpanStyle(color = Accent, textDecoration = TextDecoration.Underline)) { append(match.value) }
+                        pop()
+                        cursor = match.range.last + 1
+                    }
+                    append(message.text.substring(cursor))
+                }
+                ClickableText(
+                    text = richText,
+                    style = androidx.compose.ui.text.TextStyle(color = Ink, fontSize = 15.sp, lineHeight = 20.sp),
+                    onClick = { offset -> richText.getStringAnnotations("username", offset, offset).firstOrNull()?.let { onUsernameClick(it.item) } }
+                )
+            }
             Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) { if (message.edited) Text("изм. ", color = Muted, fontSize = 9.sp); Text(message.time, color = Muted, fontSize = 10.sp); if (message.mine) Text(if (message.read) "  ✓✓" else "  ✓", color = if (message.read) Accent else Muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
         }
         if (message.reaction.isNotBlank()) Text(message.reaction, Modifier.padding(horizontal = 8.dp).offset(y = (-3).dp), fontSize = 14.sp)
