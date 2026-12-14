@@ -96,8 +96,10 @@ internal object KayroApi {
     suspend fun userPresence(token: String, userId: String) = get("/api/users/$userId/presence", token)
     suspend fun setBadges(token: String, userId: String, developer: Boolean, partner: Boolean) =
         post("/api/admin/badges/$userId", JSONObject().put("developer", developer).put("partner", partner), token)
-    suspend fun sendMessage(token: String, recipientId: String, text: String) =
-        post("/api/messages/send", JSONObject().put("recipient_id", recipientId).put("text", text), token)
+    suspend fun sendMessage(token: String, recipientId: String, text: String, replyToId: Long? = null) =
+        post("/api/messages/send", JSONObject().put("recipient_id", recipientId).put("text", text).put("reply_to_id", replyToId ?: JSONObject.NULL), token)
+    suspend fun deleteMessage(token: String, messageId: Long) =
+        post("/api/messages/$messageId/delete", JSONObject(), token)
     suspend fun messages(token: String, peerId: String) = get("/api/messages/$peerId", token)
     suspend fun updateProfile(token: String, name: String, surname: String, username: String, avatar: String) =
         post("/api/profile/update", JSONObject().put("name", name).put("surname", surname).put("username", username).put("avatar", avatar), token)
