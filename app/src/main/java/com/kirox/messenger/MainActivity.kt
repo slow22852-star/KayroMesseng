@@ -127,9 +127,9 @@ private fun KayroMessRoot() {
     }
     if (authToken.isBlank()) {
         MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF7888F2), background = Color(0xFF101725), surface = Color(0xFF1A2536))) {
-            AuthFlowScreen { token, id, name, username, avatar ->
+            AuthFlowScreen { token, id, name, username, avatar, isAdmin ->
                 prefs.edit().putString("auth_token", token).putString("user_id", id)
-                    .putString("name", name).putString("username", username).putString("avatar", avatar).apply()
+                    .putString("name", name).putString("username", username).putString("avatar", avatar).putBoolean("is_admin", isAdmin).apply()
                 authToken = token
             }
         }
@@ -143,6 +143,9 @@ private fun KayroMessRoot() {
     var search by rememberSaveable { mutableStateOf("") }
     var createOpen by remember { mutableStateOf(false) }
     var addContactOpen by remember { mutableStateOf(false) }
+    var adminNewsOpen by remember { mutableStateOf(false) }
+    var adminNewsError by remember { mutableStateOf("") }
+    val isAdmin = prefs.getBoolean("is_admin", false)
     val userId = remember { prefs.getString("user_id", null) ?: ("KM-" + java.util.UUID.randomUUID().toString().replace("-", "").take(8).uppercase(Locale.ROOT)).also { prefs.edit().putString("user_id", it).apply() } }
     var selectedMessage by remember { mutableStateOf<Pair<Long, KMMessage>?>(null) }
     var forwardingMessage by remember { mutableStateOf<Pair<Long, KMMessage>?>(null) }
@@ -277,7 +280,7 @@ private fun KayroMessRoot() {
                                     onHideLastSeen = { hideLastSeen = it; prefs.edit().putBoolean("hide_last_seen", it).apply() }
                                 )
                             } else when (page) {
-                                "Профиль" -> ProfilePage(profileName, profileUsername, profileBio, userId, onCopyId = { clipboard.setText(AnnotatedString(userId)) }, onEdit = { profileEdit = true }, onOptionClick = { settingsPage = it })
+                                "Профиль" -> ProfilePage(profileName, profileUsername, profileBio, userId, isAdmin, onCopyId = { clipboard.setText(AnnotatedString(userId)) }, onEdit = { profileEdit = true }, onPublishNews = { adminNewsOpen = true }, onOptionClick = { settingsPage = it })
                                 "Контакты" -> ContactsPage(chats.filter { it.kind == "Личный чат" }, onOpen = { activeId = it.id }, onAdd = { addContactOpen = true })
                                 "Каналы" -> MainListPage("Каналы", chats.filter { it.kind == "Канал" || it.kind == "Группа" }, { activeId = it.id }, { createOpen = true }, showSearch = false)
                                 else -> MainListPage("KayroMess", chats.filter { it.title.contains(search, true) || it.subtitle.contains(search, true) }, { activeId = it.id }, { createOpen = true }, search, { search = it }, showSearch = true, statusLine = if (serverConnected) "Сейчас онлайн: $onlineCount" else "Подключаемся к серверу…")
@@ -353,6 +356,22 @@ private fun KayroMessRoot() {
     }
 
     editor?.let { (chatId, old) -> EditMessageDialog(old.text, onDismiss = { editor = null }) { newText -> updateMessage(chatId, old.copy(text = newText, edited = true)); editor = null } }
+
+    if (adminNewsOpen && isAdmin) NewsComposeDialog(
+        error = adminNewsError,
+        onDismiss = { adminNewsOpen = false; adminNewsError = "" },
+        onPublish = { title, body ->
+            scope.launch {
+                try {
+                    KayroApi.publishNews(authToken, title, body)
+                    adminNewsOpen = false
+                    adminNewsError = ""
+                } catch (e: Exception) {
+                    adminNewsError = e.message ?: "Не удалось опубликовать новость"
+                }
+            }
+        }
+    )
 
     if (profileEdit) ProfileEditDialog(profileName, profileUsername, profileBio, onDismiss = { profileEdit = false }) { n, u, b ->
         profileName = n; profileUsername = u.removePrefix("@"); profileBio = b
