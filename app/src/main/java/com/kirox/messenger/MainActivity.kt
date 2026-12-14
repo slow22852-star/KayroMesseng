@@ -712,7 +712,7 @@ private fun BottomNavBar(currentTab: String, onTab: (String) -> Unit) {
             val iconScale by animateFloatAsState(targetValue = if (selected) 1.12f else 1f, animationSpec = tween(220), label = "nav-icon-$label")
             Column(Modifier.clip(RoundedCornerShape(12.dp)).clickable { onTab(label) }.padding(horizontal = 10.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.graphicsLayer(scaleX = iconScale, scaleY = iconScale)) { SpriteOrText(icon, "•", 22) }
-                Text(label, fontSize = 10.sp, color = if (selected) Accent else Muted)
+                Text(localized(label), fontSize = 10.sp, color = if (selected) Accent else Muted)
                 AnimatedVisibility(visible = selected, enter = fadeIn(tween(160)), exit = fadeOut(tween(120))) {
                     Box(Modifier.padding(top = 3.dp).size(width = 14.dp, height = 2.dp).clip(RoundedCornerShape(2.dp)).background(Accent))
                 }
@@ -728,7 +728,7 @@ private fun MainListPage(title: String, items: List<KMChat>, onOpen: (KMChat) ->
             Column(Modifier.weight(1f)) { Text(title, fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Ink); Text(statusLine, fontSize = 12.sp, color = Muted) }
             Box(Modifier.size(42.dp).clip(CircleShape).background(PaleAccent).clickable { onCreate() }, Alignment.Center) { SpriteOrText("compose_new_chat", "+", 22) }
         }
-        if (showSearch) TextField(value = search, onValueChange = onSearch, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).height(54.dp), placeholder = { Text("Поиск", color = Muted) }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = TextFieldDefaults.colors(focusedContainerColor = SurfaceWhite, unfocusedContainerColor = SurfaceWhite, focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
+        if (showSearch) TextField(value = search, onValueChange = onSearch, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).height(54.dp), placeholder = { Text(localized("Поиск"), color = Muted) }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = TextFieldDefaults.colors(focusedContainerColor = SurfaceWhite, unfocusedContainerColor = SurfaceWhite, focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
         if (items.isEmpty()) Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) { Column(horizontalAlignment = Alignment.CenterHorizontally) { Text("Пока здесь пусто", color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 17.sp); Spacer(Modifier.height(6.dp)); Text("Создай чат, группу или канал", color = Muted, fontSize = 13.sp); Spacer(Modifier.height(16.dp)); Button(onClick = onCreate, shape = RoundedCornerShape(14.dp)) { Text("Создать") } } }
         else LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 8.dp)) { items(items, key = { it.id }) { chat -> ChatRow(chat) { onOpen(chat) } } }
     }
@@ -751,8 +751,8 @@ private fun ChatRow(chat: KMChat, onClick: () -> Unit) {
 private fun ContactsPage(contacts: List<KMChat>, onOpen: (KMChat) -> Unit, onAdd: () -> Unit) {
     Column(Modifier.fillMaxSize().background(Page)) {
         Row(Modifier.fillMaxWidth().background(SurfaceWhite).padding(horizontal = 20.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Контакты", Modifier.weight(1f), fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Ink)
-            Button(onClick = onAdd, shape = RoundedCornerShape(14.dp), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp)) { Text("Добавить") }
+            Text(localized("Контакты"), Modifier.weight(1f), fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Ink)
+            Button(onClick = onAdd, shape = RoundedCornerShape(14.dp), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp)) { Text(localized("Добавить")) }
         }
         if (contacts.isEmpty()) Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -768,15 +768,16 @@ private fun ContactsPage(contacts: List<KMChat>, onOpen: (KMChat) -> Unit, onAdd
 private fun ProfilePage(name: String, username: String, bio: String, avatar: String, userId: String, isAdmin: Boolean, serverConnected: Boolean, developerBadge: Boolean, partnerBadge: Boolean, internalNumber: String, hasSubscription: Boolean, language: String, onCopyId: () -> Unit, onEdit: () -> Unit, onAvatarClick: () -> Unit, onShowNumber: () -> Unit, onPublishNews: () -> Unit, onManageBadges: () -> Unit, onOptionClick: (String) -> Unit) {
     val avatarBitmap = remember(avatar) { decodeAvatar(avatar) }
     Column(Modifier.fillMaxSize().background(Page).verticalScroll(rememberScrollState())) {
-        Text("Профиль", Modifier.padding(start = 20.dp, top = 22.dp, bottom = 18.dp), fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Ink)
+        Text(localized("Профиль"), Modifier.padding(start = 20.dp, top = 22.dp, bottom = 18.dp), fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Ink)
         Column(Modifier.fillMaxWidth().background(SurfaceWhite).padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.size(82.dp).clip(CircleShape).background(PaleAccent).clickable { onAvatarClick() }, Alignment.Center) {
                 if (avatarBitmap != null) Image(avatarBitmap, contentDescription = "Аватар профиля", modifier = Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
                 else Text(name.take(1).uppercase(), fontSize = 30.sp, color = Accent, fontWeight = FontWeight.Bold)
             }
-            TextButton(onClick = onAvatarClick) { Text("Изменить аватар") }
+            TextButton(onClick = onAvatarClick) { Text(localized("Изменить аватар")) }
             Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (hasSubscription && avatarBitmap != null) Image(avatarBitmap, contentDescription = "Фото в нике Plus", modifier = Modifier.size(22.dp).clip(CircleShape), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
                 Text(name, fontSize = 19.sp, color = Ink, fontWeight = FontWeight.Bold)
                 if (developerBadge) BadgeMark("dev")
                 if (partnerBadge) BadgeMark("partner")
@@ -943,7 +944,7 @@ private fun SettingsPage(title: String, dark: Boolean, securityLock: Boolean, no
     Column(Modifier.fillMaxSize().background(Page).verticalScroll(rememberScrollState())) {
         Row(Modifier.fillMaxWidth().background(SurfaceWhite).padding(horizontal = 16.dp, vertical = 15.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("‹", Modifier.clickable { onBack() }.padding(end = 14.dp), fontSize = 30.sp, color = Ink)
-            Text(title, fontSize = 21.sp, fontWeight = FontWeight.Bold, color = Ink)
+            Text(localized(title), fontSize = 21.sp, fontWeight = FontWeight.Bold, color = Ink)
         }
         when (title) {
             "Безопасность" -> Column(Modifier.fillMaxWidth().background(SurfaceWhite).padding(18.dp)) {
@@ -1023,7 +1024,7 @@ private fun ChatPage(chat: KMChat, draft: String, replyToId: Long?, deletingMess
             Text(localized("печатает…"), color = Accent, fontSize = 11.sp, modifier = Modifier.padding(start = 68.dp, top = 3.dp, bottom = 2.dp))
         }
         LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (chat.messages.isEmpty()) item { Box(Modifier.fillMaxWidth().padding(top = 150.dp), Alignment.Center) { Text("Начните общение", color = Muted, fontSize = 14.sp) } }
+            if (chat.messages.isEmpty()) item { Box(Modifier.fillMaxWidth().padding(top = 150.dp), Alignment.Center) { Text(localized("Начните общение"), color = Muted, fontSize = 14.sp) } }
             items(chat.messages, key = { it.id }) { message ->
                 AnimatedVisibility(
                     visible = deletingMessageId != message.id,
@@ -1047,7 +1048,7 @@ private fun ChatPage(chat: KMChat, draft: String, replyToId: Long?, deletingMess
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(40.dp).clip(CircleShape).clickable { showAttach = true }, Alignment.Center) { SpriteOrText("attachment_paperclip", "+", 22) }
                 Box(Modifier.weight(1f).clip(RoundedCornerShape(22.dp)).background(Page).padding(horizontal = 15.dp, vertical = 12.dp)) {
-                    if (draft.isEmpty()) Text("Сообщение", color = Muted, fontSize = 14.sp)
+                    if (draft.isEmpty()) Text(localized("Сообщение"), color = Muted, fontSize = 14.sp)
                     BasicTextField(value = draft, onValueChange = onDraft, modifier = Modifier.fillMaxWidth(), textStyle = androidx.compose.ui.text.TextStyle(color = Ink, fontSize = 15.sp), cursorBrush = SolidColor(Accent), maxLines = 5, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { onSend() }))
                 }
                 Spacer(Modifier.width(8.dp))
