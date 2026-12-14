@@ -84,6 +84,7 @@ internal object KayroApi {
         } finally { connection.disconnect() }
     }
 
+    suspend fun profileMe(token: String) = get("/api/profile/me", token)
     suspend fun news(token: String) = get("/api/news", token)
     suspend fun ping(token: String) = post("/api/presence/ping", JSONObject(), token)
     suspend fun presence(token: String) = get("/api/presence", token)
