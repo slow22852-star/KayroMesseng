@@ -397,6 +397,16 @@ def user_by_id(user_id: str, user=Depends(current_user)):
         raise HTTPException(status_code=404, detail="Пользователь с таким ID не найден")
     return {"ok": True, "user": public_user_json(found)}
 
+@app.get("/api/users/by-number/{number}")
+def user_by_number(number: str, user=Depends(current_user)):
+    if not re.fullmatch(r"\d{9}", number):
+        raise HTTPException(status_code=422, detail="Внутренний номер должен содержать 9 цифр")
+    with db() as conn:
+        found = conn.execute("SELECT * FROM users WHERE internal_number=?", (number,)).fetchone()
+    if not found:
+        raise HTTPException(status_code=404, detail="Аккаунт с таким внутренним номером не найден")
+    return {"ok": True, "user": public_user_json(found)}
+
 @app.get("/api/users/search")
 def search_users(q: str, user=Depends(current_user)):
     query = q.strip().lstrip("@")
