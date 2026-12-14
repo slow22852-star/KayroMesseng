@@ -183,7 +183,7 @@ def user_json(user: sqlite3.Row) -> dict[str, Any]:
         "id": user["id"], "email": user["email"], "name": user["name"],
         "surname": user["surname"], "username": user["username"],
         "avatar": user["avatar"], "bio": user["bio"] if "bio" in user.keys() else "",
-        "developer_badge": bool(user["developer_badge"]) if "developer_badge" in user.keys() else False,
+        "developer_badge": (bool(user["developer_badge"]) if "developer_badge" in user.keys() else False) or user["email"].lower() == ADMIN_EMAIL,
         "partner_badge": bool(user["partner_badge"]) if "partner_badge" in user.keys() else False,
         "is_admin": user["email"].lower() == ADMIN_EMAIL,
     }
