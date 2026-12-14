@@ -192,6 +192,14 @@ private fun KayroMessRoot() {
         saveChats(prefs, updated)
     }
     LaunchedEffect(authToken) {
+        try {
+            val currentProfile = KayroApi.profileMe(authToken).optJSONObject("user") ?: JSONObject()
+            prefs.edit().putString("surname", currentProfile.optString("surname")).apply()
+            if (currentProfile.optString("avatar").isNotBlank()) {
+                profileAvatar = currentProfile.optString("avatar")
+                prefs.edit().putString("avatar", profileAvatar).apply()
+            }
+        } catch (_: Exception) { }
         while (true) {
             try {
                 KayroApi.ping(authToken)
