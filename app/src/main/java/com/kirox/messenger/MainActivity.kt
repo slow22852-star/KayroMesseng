@@ -137,6 +137,7 @@ class MainActivity : ComponentActivity() {
         val bars = if (darkPalette) AndroidColor.rgb(17, 23, 34) else AndroidColor.rgb(247, 248, 250)
         window.statusBarColor = bars
         window.navigationBarColor = bars
+        window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         window.decorView.systemUiVisibility = if (darkPalette) 0 else android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         setContent { KayroMessRoot() }
     }
@@ -147,7 +148,10 @@ private fun KayroMessRoot() {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("kayromess_v2", Context.MODE_PRIVATE) }
     var authToken by remember { mutableStateOf(prefs.getString("auth_token", "") ?: "") }
-    LaunchedEffect(Unit) { darkPalette = prefs.getBoolean("dark_theme", false) }
+    LaunchedEffect(Unit) {
+        darkPalette = prefs.getBoolean("dark_theme", false)
+        appLanguage = prefs.getString("language", "ru") ?: "ru"
+    }
     SideEffect {
         val activity = context as? ComponentActivity
         activity?.window?.apply {
@@ -849,7 +853,9 @@ private fun UserProfilePage(user: JSONObject, online: Boolean, lastSeen: Long, o
             }
             Spacer(Modifier.height(15.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                if (user.optBoolean("has_subscription") && avatar != null) Image(avatar, contentDescription = "Фото в нике Plus", modifier = Modifier.size(22.dp).clip(CircleShape), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
                 Text(fullName, color = Ink, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                if (user.optBoolean("has_subscription")) Text("PLUS", color = Color(0xFF168451), fontSize = 9.sp, fontWeight = FontWeight.Bold)
                 if (user.optBoolean("developer_badge")) BadgeMark("dev")
                 if (user.optBoolean("partner_badge")) BadgeMark("partner")
             }
