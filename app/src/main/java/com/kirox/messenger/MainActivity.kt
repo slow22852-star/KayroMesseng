@@ -22,6 +22,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
@@ -30,6 +31,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -88,6 +90,16 @@ private val SurfaceWhite get() = if (darkPalette) Color(0xFF1B2431) else Color.W
 private val PaleAccent get() = if (darkPalette) Color(0xFF29304D) else Color(0xFFEEF0FF)
 
 private val MAIN_TABS = listOf("Чаты", "Контакты", "Каналы", "Профиль")
+private var appLanguage by mutableStateOf("ru")
+
+private fun localized(value: String): String {
+    val dictionaries = mapOf(
+        "en" to mapOf("Чаты" to "Chats", "Контакты" to "Contacts", "Каналы" to "Channels", "Профиль" to "Profile", "Поиск" to "Search", "Сообщение" to "Message", "Начните общение" to "Start a conversation", "В сети" to "Online", "печатает…" to "typing…", "Изменить аватар" to "Change avatar", "Изменить профиль" to "Edit profile", "Безопасность" to "Security", "Уведомления" to "Notifications", "Конфиденциальность" to "Privacy", "Оформление" to "Appearance", "Язык" to "Language", "О приложении" to "About", "Добавить" to "Add", "Создать" to "Create", "Отправить" to "Send", "Ответить" to "Reply", "Удалить" to "Delete", "Подписка активна" to "Subscription active", "Получить номер" to "Get number"),
+        "uk" to mapOf("Чаты" to "Чати", "Контакты" to "Контакти", "Каналы" to "Канали", "Профиль" to "Профіль", "Поиск" to "Пошук", "Сообщение" to "Повідомлення", "Начните общение" to "Почніть спілкування", "В сети" to "У мережі", "печатает…" to "друкує…", "Изменить аватар" to "Змінити аватар", "Изменить профиль" to "Редагувати профіль", "Безопасность" to "Безпека", "Уведомления" to "Сповіщення", "Конфиденциальность" to "Конфіденційність", "Оформление" to "Оформлення", "Язык" to "Мова", "О приложении" to "Про застосунок", "Добавить" to "Додати", "Создать" to "Створити", "Отправить" to "Надіслати", "Ответить" to "Відповісти", "Удалить" to "Видалити", "Подписка активна" to "Підписка активна", "Получить номер" to "Отримати номер"),
+        "be" to mapOf("Чаты" to "Чаты", "Контакты" to "Кантакты", "Каналы" to "Каналы", "Профиль" to "Профіль", "Поиск" to "Пошук", "Сообщение" to "Паведамленне", "Начните общение" to "Пачніце размову", "В сети" to "У сетцы", "печатает…" to "піша…", "Изменить аватар" to "Змяніць аватар", "Изменить профиль" to "Змяніць профіль", "Безопасность" to "Бяспека", "Уведомления" to "Апавяшчэнні", "Конфиденциальность" to "Прыватнасць", "Оформление" to "Афармленне", "Язык" to "Мова", "О приложении" to "Пра праграму", "Добавить" to "Дадаць", "Создать" to "Стварыць", "Отправить" to "Адправіць", "Ответить" to "Адказаць", "Удалить" to "Выдаліць", "Подписка активна" to "Падпіска актыўная", "Получить номер" to "Атрымаць нумар")
+    )
+    return dictionaries[appLanguage]?.get(value) ?: value
+}
 
 data class KMMessage(
     val id: Long,
@@ -102,7 +114,8 @@ data class KMMessage(
     val mediaUri: String = "",
     val mediaType: String = "",
     val replyPreview: String = "",
-    val read: Boolean = false
+    val read: Boolean = false,
+    val caption: String = ""
 )
 
 data class KMChat(
@@ -189,6 +202,15 @@ private fun KayroMessRoot() {
     var badgePartner by remember { mutableStateOf(false) }
     var deletingMessageId by remember { mutableStateOf<Long?>(null) }
     var peerOnline by remember { mutableStateOf(false) }
+    var peerTyping by remember { mutableStateOf(false) }
+    var lastTypingSentAt by remember { mutableLongStateOf(0L) }
+    var internalNumber by rememberSaveable { mutableStateOf("") }
+    var hasSubscription by remember { mutableStateOf(false) }
+    var subscriptionUntil by remember { mutableLongStateOf(0L) }
+    var numberDialog by remember { mutableStateOf(false) }
+    var callDemoOpen by remember { mutableStateOf(false) }
+    var languageDialog by remember { mutableStateOf(false) }
+    var subscriptionDays by rememberSaveable { mutableStateOf("30") }
     var peerLastSeen by remember { mutableLongStateOf(0L) }
     var openedUser by remember { mutableStateOf<JSONObject?>(null) }
     var openedUserOnline by remember { mutableStateOf(false) }
@@ -216,6 +238,10 @@ private fun KayroMessRoot() {
             developerBadge = currentProfile.optBoolean("developer_badge")
             partnerBadge = currentProfile.optBoolean("partner_badge")
             isAdmin = currentProfile.optBoolean("is_admin")
+            internalNumber = currentProfile.optString("internal_number")
+            hasSubscription = currentProfile.optBoolean("has_subscription") || isAdmin
+            subscriptionUntil = currentProfile.optLong("subscription_until")
+            appLanguage = prefs.getString("language", "ru") ?: "ru"
             prefs.edit().putBoolean("is_admin", isAdmin).apply()
             prefs.edit().putString("surname", currentProfile.optString("surname")).apply()
             if (currentProfile.optString("avatar").isNotBlank()) {
@@ -272,8 +298,9 @@ private fun KayroMessRoot() {
                         val title = listOf(user.optString("name"), user.optString("surname")).filter { it.isNotBlank() }.joinToString(" ").ifBlank { "Пользователь" }
                         val created = KMChat(System.currentTimeMillis() + i, title, "Личный чат", "ID: " + peerId + " · @" + user.optString("username"), avatar = user.optString("avatar"))
                         persist(listOf(created) + chats)
-                    } else if (existing != null && existing.avatar.isBlank() && user.optString("avatar").isNotBlank()) {
-                        persist(chats.map { if (it.id == existing.id) it.copy(avatar = user.optString("avatar")) else it })
+                    } else if (existing != null && (existing.avatar != user.optString("avatar") || existing.title != listOf(user.optString("name"), user.optString("surname")).filter { it.isNotBlank() }.joinToString(" "))) {
+                        val title = listOf(user.optString("name"), user.optString("surname")).filter { it.isNotBlank() }.joinToString(" ").ifBlank { "Пользователь" }
+                        persist(chats.map { if (it.id == existing.id) it.copy(title = title, subtitle = "ID: " + peerId + " · @" + user.optString("username"), avatar = user.optString("avatar")) else it })
                     }
                 }
             } catch (_: Exception) { }
@@ -297,7 +324,10 @@ private fun KayroMessRoot() {
                             reaction = item.optString("reaction"),
                             replyToId = item.optLong("reply_to_id").takeIf { it > 0 },
                             replyPreview = item.optString("reply_preview"),
-                            read = item.optLong("read_at") > 0)
+                            read = item.optLong("read_at") > 0,
+                            mediaUri = if (item.optString("media_url").isNotBlank()) KayroApi.absoluteMediaUrl(item.optString("media_url")) else "",
+                            mediaType = item.optString("media_type"),
+                            caption = item.optString("caption"))
                     }
                     val current = chats.firstOrNull { it.id == selected.id }
                     if (current != null) {
@@ -312,6 +342,7 @@ private fun KayroMessRoot() {
                         peerOnline = presence.optBoolean("online")
                         peerLastSeen = presence.optLong("last_seen")
                     }
+                    peerTyping = KayroApi.isPeerTyping(authToken, peerId)
                 } catch (_: Exception) { }
                 delay(1000)
             }
