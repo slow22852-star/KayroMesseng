@@ -570,13 +570,15 @@ private fun KayroMessRoot() {
         scope.launch {
             try {
                 if (normalized.uppercase(Locale.ROOT) == userId) throw IllegalStateException("Это твой собственный ID")
-                val user = if (normalized.startsWith("@") || normalized.matches(Regex("[A-Za-z0-9_]{4,20}"))) {
-                    val query = normalized.removePrefix("@")
-                    val results = KayroApi.searchUsers(authToken, query).optJSONArray("items") ?: JSONArray()
-                    (0 until results.length()).map { results.getJSONObject(it) }.firstOrNull { it.optString("username").equals(query, true) }
-                        ?: throw IllegalStateException("Пользователь с таким @username не найден")
-                } else {
-                    KayroApi.lookupUser(authToken, normalized.uppercase(Locale.ROOT)).optJSONObject("user") ?: JSONObject()
+                val user = when {
+                    normalized.matches(Regex("\\d{9}")) -> KayroApi.lookupUserByNumber(authToken, normalized).optJSONObject("user") ?: JSONObject()
+                    normalized.startsWith("@") || normalized.matches(Regex("[A-Za-z0-9_]{4,20}")) -> {
+                        val query = normalized.removePrefix("@")
+                        val results = KayroApi.searchUsers(authToken, query).optJSONArray("items") ?: JSONArray()
+                        (0 until results.length()).map { results.getJSONObject(it) }.firstOrNull { it.optString("username").equals(query, true) }
+                            ?: throw IllegalStateException("Пользователь с таким @username не найден")
+                    }
+                    else -> KayroApi.lookupUser(authToken, normalized.uppercase(Locale.ROOT)).optJSONObject("user") ?: JSONObject()
                 }
                 val foundId = user.optString("id")
                 val existing = chats.firstOrNull { it.subtitle.contains(foundId) }
