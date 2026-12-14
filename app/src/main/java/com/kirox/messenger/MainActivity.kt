@@ -40,6 +40,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -114,8 +115,27 @@ class MainActivity : ComponentActivity() {
 private fun KayroMessRoot() {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("kayromess_v2", Context.MODE_PRIVATE) }
-    var chats by remember { mutableStateOf(loadChats(prefs)) }
+    var authToken by remember { mutableStateOf(prefs.getString("auth_token", "") ?: "") }
     LaunchedEffect(Unit) { darkPalette = prefs.getBoolean("dark_theme", false) }
+    SideEffect {
+        val activity = context as? ComponentActivity
+        activity?.window?.apply {
+            statusBarColor = (if (darkPalette) AndroidColor.rgb(17, 23, 34) else AndroidColor.rgb(247, 248, 250))
+            navigationBarColor = (if (darkPalette) AndroidColor.rgb(17, 23, 34) else AndroidColor.rgb(247, 248, 250))
+            decorView.systemUiVisibility = if (darkPalette) 0 else android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        }
+    }
+    if (authToken.isBlank()) {
+        MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF7888F2), background = Color(0xFF101725), surface = Color(0xFF1A2536))) {
+            AuthFlowScreen { token, id, name, username, avatar ->
+                prefs.edit().putString("auth_token", token).putString("user_id", id)
+                    .putString("name", name).putString("username", username).putString("avatar", avatar).apply()
+                authToken = token
+            }
+        }
+        return
+    }
+    var chats by remember { mutableStateOf(loadChats(prefs)) }
     var tab by rememberSaveable { mutableStateOf("Чаты") }
     var activeId by rememberSaveable { mutableStateOf<Long?>(null) }
     var search by rememberSaveable { mutableStateOf("") }
@@ -724,7 +744,7 @@ private fun saveChats(prefs: android.content.SharedPreferences, chats: List<KMCh
 
 private fun loadChats(prefs: android.content.SharedPreferences): List<KMChat> {
     val raw = prefs.getString("chats", null)
-    if (raw.isNullOrBlank()) return listOf(KMChat(1, "KayroMess Support", "Личный чат", "Поддержка KayroMess"), KMChat(2, "Избранное", "Личный чат", "Личные заметки"), KMChat(3, "Новости KayroMess", "Канал", "Обновления приложения"))
+    if (raw.isNullOrBlank()) return listOf(KMChat(1, "Служба KayroMess", "Канал", "Официальные новости и помощь"))
     return try {
         val array = JSONArray(raw)
         (0 until array.length()).map { i ->
@@ -735,5 +755,5 @@ private fun loadChats(prefs: android.content.SharedPreferences): List<KMChat> {
             }
             KMChat(o.optLong("id"), o.optString("title"), o.optString("kind"), o.optString("subtitle"), messages)
         }
-    } catch (_: Exception) { listOf(KMChat(1, "KayroMess Support", "Личный чат", "Поддержка KayroMess")) }
+    } catch (_: Exception) { listOf(KMChat(1, "Служба KayroMess", "Канал", "Официальные новости и помощь")) }
 }
