@@ -137,7 +137,17 @@ private fun KayroMessRoot() {
         }
         return
     }
-    var chats by remember { mutableStateOf(loadChats(prefs)) }
+    var chats by remember {
+        val saved = loadChats(prefs)
+        val initial = if (!prefs.getBoolean("service_channel_migrated", false)) {
+            val preserved = saved.flatMap { it.messages }.distinctBy { it.id }.sortedBy { it.id }
+            listOf(KMChat(1, "Служба KayroMess", "Канал", "Официальные новости и помощь", preserved)).also {
+                saveChats(prefs, it)
+                prefs.edit().putBoolean("service_channel_migrated", true).apply()
+            }
+        } else saved
+        mutableStateOf(initial)
+    }
     var onlineCount by remember { mutableIntStateOf(0) }
     var serverConnected by remember { mutableStateOf(false) }
     var tab by rememberSaveable { mutableStateOf("Чаты") }
