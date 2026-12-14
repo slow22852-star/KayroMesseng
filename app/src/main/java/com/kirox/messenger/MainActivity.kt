@@ -136,6 +136,8 @@ private fun KayroMessRoot() {
         return
     }
     var chats by remember { mutableStateOf(loadChats(prefs)) }
+    var onlineCount by remember { mutableIntStateOf(0) }
+    var serverConnected by remember { mutableStateOf(false) }
     var tab by rememberSaveable { mutableStateOf("Чаты") }
     var activeId by rememberSaveable { mutableStateOf<Long?>(null) }
     var search by rememberSaveable { mutableStateOf("") }
@@ -166,6 +168,43 @@ private fun KayroMessRoot() {
         chats = updated
         saveChats(prefs, updated)
     }
+    LaunchedEffect(authToken) {
+        while (true) {
+            try {
+                KayroApi.ping(authToken)
+                onlineCount = KayroApi.presence(authToken).optInt("online", 0)
+                serverConnected = true
+                val items = KayroApi.news(authToken).optJSONArray("items")
+                if (items != null) {
+                    val official = chats.firstOrNull { it.title == "Служба KayroMess" }
+                        ?: KMChat(1, "Служба KayroMess", "Канал", "Официальные новости и помощь")
+                    val downloaded = (0 until items.length()).map { index ->
+                        val item = items.getJSONObject(index)
+                        val stamp = item.optLong("created_at") * 1000L
+                        KMMessage(
+                            id = item.optLong("id"),
+                            text = item.optString("title") + "\n\n" + item.optString("body"),
+                            mine = false,
+                            time = SimpleDateFormat("dd.MM HH:mm", Locale.getDefault()).format(Date(stamp)),
+                            forwardedFrom = "Официальная служба"
+                        )
+                    }
+                    val downloadedIds = downloaded.map { it.id }.toSet()
+                    val merged = (official.messages.filterNot { downloadedIds.contains(it.id) } + downloaded).sortedBy { it.id }
+                    if (merged != official.messages || chats.none { it.title == official.title }) {
+                        val updated = if (chats.any { it.title == official.title }) chats.map { if (it.title == official.title) it.copy(messages = merged) else it } else listOf(official.copy(messages = merged)) + chats
+                        chats = updated
+                        saveChats(prefs, updated)
+                    }
+                }
+            } catch (_: Exception) {
+                serverConnected = false
+            }
+            delay(30_000)
+        }
+    }
+
+
     fun updateMessage(chatId: Long, message: KMMessage) {
         persist(chats.map { c -> if (c.id == chatId) c.copy(messages = c.messages.map { if (it.id == message.id) message else it }) else c })
     }
@@ -241,7 +280,7 @@ private fun KayroMessRoot() {
                                 "Профиль" -> ProfilePage(profileName, profileUsername, profileBio, userId, onCopyId = { clipboard.setText(AnnotatedString(userId)) }, onEdit = { profileEdit = true }, onOptionClick = { settingsPage = it })
                                 "Контакты" -> ContactsPage(chats.filter { it.kind == "Личный чат" }, onOpen = { activeId = it.id }, onAdd = { addContactOpen = true })
                                 "Каналы" -> MainListPage("Каналы", chats.filter { it.kind == "Канал" || it.kind == "Группа" }, { activeId = it.id }, { createOpen = true }, showSearch = false)
-                                else -> MainListPage("KayroMess", chats.filter { it.title.contains(search, true) || it.subtitle.contains(search, true) }, { activeId = it.id }, { createOpen = true }, search, { search = it }, showSearch = true)
+                                else -> MainListPage("KayroMess", chats.filter { it.title.contains(search, true) || it.subtitle.contains(search, true) }, { activeId = it.id }, { createOpen = true }, search, { search = it }, showSearch = true, statusLine = if (serverConnected) "Сейчас онлайн: $onlineCount" else "Подключаемся к серверу…")
                             }
                         }
                     }
@@ -342,10 +381,10 @@ private fun BottomNavBar(currentTab: String, onTab: (String) -> Unit) {
 }
 
 @Composable
-private fun MainListPage(title: String, items: List<KMChat>, onOpen: (KMChat) -> Unit, onCreate: () -> Unit, search: String = "", onSearch: (String) -> Unit = {}, showSearch: Boolean = false) {
+private fun MainListPage(title: String, items: List<KMChat>, onOpen: (KMChat) -> Unit, onCreate: () -> Unit, search: String = "", onSearch: (String) -> Unit = {}, showSearch: Boolean = false, statusLine: String = "Официальные чаты KayroMess") {
     Column(Modifier.fillMaxSize().background(Page)) {
         Row(Modifier.fillMaxWidth().background(SurfaceWhite).padding(horizontal = 20.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) { Text(title, fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Ink); Text("Онлайн: —  ·  сервер ещё не подключён", fontSize = 12.sp, color = Muted) }
+            Column(Modifier.weight(1f)) { Text(title, fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Ink); Text(statusLine, fontSize = 12.sp, color = Muted) }
             Box(Modifier.size(42.dp).clip(CircleShape).background(PaleAccent).clickable { onCreate() }, Alignment.Center) { SpriteOrText("compose_new_chat", "+", 22) }
         }
         if (showSearch) TextField(value = search, onValueChange = onSearch, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).height(54.dp), placeholder = { Text("Поиск", color = Muted) }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = TextFieldDefaults.colors(focusedContainerColor = SurfaceWhite, unfocusedContainerColor = SurfaceWhite, focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
