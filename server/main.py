@@ -270,7 +270,15 @@ def register(data: RegisterUser):
         with db() as conn:
             occupied = conn.execute("SELECT 1 FROM users WHERE username=? COLLATE NOCASE", (username,)).fetchone()
         if occupied:
-            suggestions = [f"{username}{secrets.randbelow(90)+10}" for _ in range(5)]
+            suggestions = []
+            with db() as conn:
+                for _ in range(30):
+                    candidate = f"{username}{secrets.randbelow(90)+10}"
+                    taken = conn.execute("SELECT 1 FROM users WHERE username=? COLLATE NOCASE", (candidate,)).fetchone()
+                    if not taken and candidate not in suggestions:
+                        suggestions.append(candidate)
+                    if len(suggestions) == 5:
+                        break
             raise HTTPException(status_code=409, detail={"message": "Имя пользователя занято", "suggestions": suggestions})
         raise HTTPException(status_code=409, detail="Эта почта уже зарегистрирована")
     return {"ok": True, "token": session_for(user), "user": user_json(user)}
