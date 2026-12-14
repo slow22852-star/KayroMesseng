@@ -117,6 +117,8 @@ private fun KayroMessRoot() {
     var activeId by rememberSaveable { mutableStateOf<Long?>(null) }
     var search by rememberSaveable { mutableStateOf("") }
     var createOpen by remember { mutableStateOf(false) }
+    var addContactOpen by remember { mutableStateOf(false) }
+    val userId = remember { prefs.getString("user_id", null) ?: ("KM-" + java.util.UUID.randomUUID().toString().replace("-", "").take(8).uppercase(Locale.ROOT)).also { prefs.edit().putString("user_id", it).apply() } }
     var selectedMessage by remember { mutableStateOf<Pair<Long, KMMessage>?>(null) }
     var forwardingMessage by remember { mutableStateOf<Pair<Long, KMMessage>?>(null) }
     var infoMessage by remember { mutableStateOf<KMMessage?>(null) }
@@ -213,8 +215,8 @@ private fun KayroMessRoot() {
                                     onHideLastSeen = { hideLastSeen = it; prefs.edit().putBoolean("hide_last_seen", it).apply() }
                                 )
                             } else when (page) {
-                                "Профиль" -> ProfilePage(profileName, profileUsername, profileBio, onEdit = { profileEdit = true }, onOptionClick = { settingsPage = it })
-                                "Контакты" -> ContactsPage(chats.filter { it.kind == "Личный чат" }, onOpen = { activeId = it.id })
+                                "Профиль" -> ProfilePage(profileName, profileUsername, profileBio, userId, onCopyId = { clipboard.setText(AnnotatedString(userId)) }, onEdit = { profileEdit = true }, onOptionClick = { settingsPage = it })
+                                "Контакты" -> ContactsPage(chats.filter { it.kind == "Личный чат" }, onOpen = { activeId = it.id }, onAdd = { addContactOpen = true })
                                 "Каналы" -> MainListPage("Каналы", chats.filter { it.kind == "Канал" || it.kind == "Группа" }, { activeId = it.id }, { createOpen = true }, showSearch = false)
                                 else -> MainListPage("KayroMess", chats.filter { it.title.contains(search, true) || it.subtitle.contains(search, true) }, { activeId = it.id }, { createOpen = true }, search, { search = it }, showSearch = true)
                             }
@@ -223,6 +225,22 @@ private fun KayroMessRoot() {
                     BottomNavBar(tab, { tab = it; settingsPage = "" })
                 }
             }
+        }
+    }
+
+    if (addContactOpen) AddContactDialog(userId = userId, onDismiss = { addContactOpen = false }) { contactId ->
+        val normalized = contactId.trim().uppercase(Locale.ROOT)
+        val existing = chats.firstOrNull { it.subtitle == "ID: $normalized" }
+        if (existing != null) {
+            activeId = existing.id
+            addContactOpen = false
+            true
+        } else {
+            val contact = KMChat(System.currentTimeMillis(), "Пользователь $normalized", "Личный чат", "ID: $normalized")
+            persist(listOf(contact) + chats)
+            activeId = contact.id
+            addContactOpen = false
+            true
         }
     }
 
@@ -320,22 +338,38 @@ private fun ChatRow(chat: KMChat, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ContactsPage(contacts: List<KMChat>, onOpen: (KMChat) -> Unit) {
+private fun ContactsPage(contacts: List<KMChat>, onOpen: (KMChat) -> Unit, onAdd: () -> Unit) {
     Column(Modifier.fillMaxSize().background(Page)) {
-        Text("Контакты", Modifier.padding(20.dp), fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Ink)
-        if (contacts.isEmpty()) Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) { Text("Контактов пока нет", color = Muted) }
-        else LazyColumn { items(contacts, key = { it.id }) { ChatRow(it) { onOpen(it) } } }
+        Row(Modifier.fillMaxWidth().background(SurfaceWhite).padding(horizontal = 20.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Контакты", Modifier.weight(1f), fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Ink)
+            Button(onClick = onAdd, shape = RoundedCornerShape(14.dp), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp)) { Text("Добавить") }
+        }
+        if (contacts.isEmpty()) Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Контактов пока нет", color = Ink, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(6.dp)); Text("Добавь пользователя по его KayroMess ID", color = Muted, fontSize = 12.sp)
+                Spacer(Modifier.height(14.dp)); Button(onClick = onAdd, shape = RoundedCornerShape(14.dp)) { Text("Добавить контакт") }
+            }
+        } else LazyColumn { items(contacts, key = { it.id }) { ChatRow(it) { onOpen(it) } } }
     }
 }
 
 @Composable
-private fun ProfilePage(name: String, username: String, bio: String, onEdit: () -> Unit, onOptionClick: (String) -> Unit) {
+private fun ProfilePage(name: String, username: String, bio: String, userId: String, onCopyId: () -> Unit, onEdit: () -> Unit, onOptionClick: (String) -> Unit) {
     Column(Modifier.fillMaxSize().background(Page).verticalScroll(rememberScrollState())) {
         Text("Профиль", Modifier.padding(start = 20.dp, top = 22.dp, bottom = 18.dp), fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Ink)
         Column(Modifier.fillMaxWidth().background(SurfaceWhite).padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.size(82.dp).clip(CircleShape).background(PaleAccent), Alignment.Center) { Text(name.take(1).uppercase(), fontSize = 30.sp, color = Accent, fontWeight = FontWeight.Bold) }
             Spacer(Modifier.height(12.dp)); Text(name, fontSize = 19.sp, color = Ink, fontWeight = FontWeight.Bold); Text("@$username", color = Accent, fontSize = 13.sp)
             if (bio.isNotBlank()) Text(bio, color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 7.dp))
+            Spacer(Modifier.height(14.dp))
+            Surface(color = Page, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) { Text("Ваш KayroMess ID", color = Muted, fontSize = 11.sp); Text(userId, color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
+                    TextButton(onClick = onCopyId) { Text("Копировать") }
+                }
+            }
+            Text("ID пока работает в локальном режиме. Поиск пользователей между устройствами появится после подключения сервера.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 9.dp))
             Spacer(Modifier.height(16.dp)); OutlinedButton(onClick = onEdit, shape = RoundedCornerShape(12.dp)) { SpriteOrText("edit_profile", "✎", 17); Spacer(Modifier.width(7.dp)); Text("Изменить профиль") }
         }
         Spacer(Modifier.height(12.dp))
@@ -586,6 +620,33 @@ private fun CreateChatSheet(onDismiss: () -> Unit, onCreate: (String, String) ->
             Spacer(Modifier.height(10.dp)); Text("Чаты, группы и каналы пока создаются локально на этом устройстве.", color = Muted, fontSize = 11.sp)
         }
     }
+}
+
+@Composable
+private fun AddContactDialog(userId: String, onDismiss: () -> Unit, onAdd: (String) -> Boolean) {
+    var value by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Добавить контакт") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Text("Введи KayroMess ID пользователя.", color = Muted, fontSize = 13.sp)
+                OutlinedTextField(value = value, onValueChange = { value = it.uppercase(Locale.ROOT).filter { ch -> ch.isLetterOrDigit() || ch == '-' }.take(20); error = "" }, modifier = Modifier.fillMaxWidth(), label = { Text("Например, KM-A1B2C3D4") }, singleLine = true)
+                if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                Text("Сейчас контакт создаётся локально на этом устройстве. Для поиска другого пользователя по сети нужен сервер.", color = Muted, fontSize = 11.sp)
+            }
+        },
+        confirmButton = { TextButton(onClick = {
+            val normalized = value.trim().uppercase(Locale.ROOT)
+            when {
+                !normalized.matches(Regex("KM-[A-Z0-9]{8}")) -> error = "Проверь формат ID: KM-XXXXXXXX"
+                normalized == userId -> error = "Это твой собственный ID"
+                !onAdd(normalized) -> error = "Не удалось добавить контакт"
+            }
+        }) { Text("Открыть чат") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } }
+    )
 }
 
 @Composable
