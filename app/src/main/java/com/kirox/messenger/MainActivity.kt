@@ -381,11 +381,36 @@ private fun KayroMessRoot() {
     }
     fun sendMedia(uri: Uri, type: String) {
         val target = chats.firstOrNull { it.id == activeId } ?: return
-        try { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
-        val now = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
-        val message = KMMessage(System.currentTimeMillis(), "", true, now, replyToId = replyToId, mediaUri = uri.toString(), mediaType = type, replyPreview = target.messages.firstOrNull { it.id == replyToId }?.text?.take(90) ?: "Вложение")
-        persist(chats.map { if (it.id == target.id) it.copy(messages = it.messages + message) else it })
-        replyToId = null
+        scope.launch {
+            try {
+                val mime = context.contentResolver.getType(uri) ?: if (type == "video") "video/mp4" else "image/jpeg"
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: throw IllegalStateException("Не удалось прочитать файл")
+                if (bytes.size > 12 * 1024 * 1024) throw IllegalStateException("Максимальный размер файла — 12 МБ")
+                val peerId = Regex("ID:\\s*(KM-[A-Z0-9]{8})").find(target.subtitle)?.groupValues?.get(1)
+                if (target.kind == "Личный чат" && peerId != null) {
+                    val uploaded = KayroApi.uploadMedia(authToken, "upload", mime, bytes)
+                    val mediaPath = uploaded.optString("media_url")
+                    val mediaType = uploaded.optString("media_type", type)
+                    val response = KayroApi.sendMediaMessage(authToken, peerId, mediaPath, mediaType, replyToId)
+                    val item = response.optJSONObject("message") ?: JSONObject()
+                    val now = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(item.optLong("created_at") * 1000L))
+                    val message = KMMessage(
+                        id = item.optLong("id"), text = "", mine = true, time = now,
+                        replyToId = replyToId, mediaUri = KayroApi.absoluteMediaUrl(mediaPath),
+                        mediaType = mediaType, replyPreview = "Вложение"
+                    )
+                    persist(chats.map { if (it.id == target.id) it.copy(messages = it.messages + message) else it })
+                } else {
+                    val now = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+                    val local = KMMessage(System.currentTimeMillis(), "", true, now, replyToId = replyToId, mediaUri = uri.toString(), mediaType = type)
+                    persist(chats.map { if (it.id == target.id) it.copy(messages = it.messages + local) else it })
+                }
+                replyToId = null
+            } catch (e: Exception) {
+                Toast.makeText(context, e.message ?: "Не удалось отправить файл", Toast.LENGTH_LONG).show()
+            }
+        }
     }
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { sendMedia(it, "image") } }
     val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { sendMedia(it, "video") } }
@@ -414,9 +439,22 @@ private fun KayroMessRoot() {
                 if (showUserProfile && openedUser != null) {
                     UserProfilePage(openedUser!!, openedUserOnline, openedUserLastSeen) { showUserProfile = false }
                 } else ChatPage(
-                    chat = active, draft = draft, replyToId = replyToId, deletingMessageId = deletingMessageId, peerOnline = peerOnline,
-                    onDraft = { draft = it }, onBack = { activeId = null; replyToId = null },
+                    chat = active, draft = draft, replyToId = replyToId, deletingMessageId = deletingMessageId, peerOnline = peerOnline, peerTyping = peerTyping,
+                    onDraft = {
+                        draft = it
+                        val peerId = Regex("ID:\\s*(KM-[A-Z0-9]{8})").find(active.subtitle)?.groupValues?.get(1)
+                        if (peerId != null && it.isNotBlank() && System.currentTimeMillis() - lastTypingSentAt > 1800) {
+                            lastTypingSentAt = System.currentTimeMillis()
+                            scope.launch { try { KayroApi.typing(authToken, peerId) } catch (_: Exception) { } }
+                        }
+                    }, onBack = { activeId = null; replyToId = null },
                     onSend = { sendMessage(draft) }, onMessageTap = { selectedMessage = active.id to it },
+                    onQuickReact = { message ->
+                        updateMessage(active.id, message.copy(reaction = if (message.reaction == "❤️") "" else "❤️"))
+                        val peerId = Regex("ID:\\s*(KM-[A-Z0-9]{8})").find(active.subtitle)?.groupValues?.get(1)
+                        if (peerId != null) scope.launch { try { KayroApi.setReaction(authToken, message.id, if (message.reaction == "❤️") "" else "❤️") } catch (_: Exception) { } }
+                    },
+                    onSwipeReply = { message -> replyToId = message.id },
                     onCancelReply = { replyToId = null },
                     onReplyJump = { /* ChatPage handles scrolling internally */ },
                     onPickImage = { imagePicker.launch(arrayOf("image/*")) },
@@ -429,6 +467,7 @@ private fun KayroMessRoot() {
                         replyToId = null
                         stickerPanel = false
                     },
+                    onCallTap = { callDemoOpen = true },
                     onTitleTap = {
                         val peerId = Regex("ID:\\s*(KM-[A-Z0-9]{8})").find(active.subtitle)?.groupValues?.get(1)
                         if (peerId != null) scope.launch {
