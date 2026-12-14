@@ -20,6 +20,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -45,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -305,9 +307,14 @@ private fun KayroMessRoot() {
 private fun BottomNavBar(currentTab: String, onTab: (String) -> Unit) {
     Row(Modifier.fillMaxWidth().background(SurfaceWhite).border(1.dp, Line).padding(vertical = 7.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
         listOf("Чаты" to "chat_bubble", "Контакты" to "add_contact", "Каналы" to "channel_broadcast", "Профиль" to "profile").forEach { (label, icon) ->
+            val selected = currentTab == label
+            val iconScale by animateFloatAsState(targetValue = if (selected) 1.12f else 1f, animationSpec = tween(220), label = "nav-icon-$label")
             Column(Modifier.clip(RoundedCornerShape(12.dp)).clickable { onTab(label) }.padding(horizontal = 10.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                SpriteOrText(icon, "•", 22)
-                Text(label, fontSize = 10.sp, color = if (currentTab == label) Accent else Muted)
+                Box(Modifier.graphicsLayer(scaleX = iconScale, scaleY = iconScale)) { SpriteOrText(icon, "•", 22) }
+                Text(label, fontSize = 10.sp, color = if (selected) Accent else Muted)
+                AnimatedVisibility(visible = selected, enter = fadeIn(tween(160)), exit = fadeOut(tween(120))) {
+                    Box(Modifier.padding(top = 3.dp).size(width = 14.dp, height = 2.dp).clip(RoundedCornerShape(2.dp)).background(Accent))
+                }
             }
         }
     }
@@ -317,7 +324,7 @@ private fun BottomNavBar(currentTab: String, onTab: (String) -> Unit) {
 private fun MainListPage(title: String, items: List<KMChat>, onOpen: (KMChat) -> Unit, onCreate: () -> Unit, search: String = "", onSearch: (String) -> Unit = {}, showSearch: Boolean = false) {
     Column(Modifier.fillMaxSize().background(Page)) {
         Row(Modifier.fillMaxWidth().background(SurfaceWhite).padding(horizontal = 20.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) { Text(title, fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Ink); Text("Общение без лишнего", fontSize = 12.sp, color = Muted) }
+            Column(Modifier.weight(1f)) { Text(title, fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Ink); Text("Онлайн: —  ·  сервер ещё не подключён", fontSize = 12.sp, color = Muted) }
             Box(Modifier.size(42.dp).clip(CircleShape).background(PaleAccent).clickable { onCreate() }, Alignment.Center) { SpriteOrText("compose_new_chat", "+", 22) }
         }
         if (showSearch) TextField(value = search, onValueChange = onSearch, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).height(54.dp), placeholder = { Text("Поиск", color = Muted) }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = TextFieldDefaults.colors(focusedContainerColor = SurfaceWhite, unfocusedContainerColor = SurfaceWhite, focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
