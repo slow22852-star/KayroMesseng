@@ -104,7 +104,12 @@ private fun localized(value: String): String {
         "uk" to mapOf("Чаты" to "Чати", "Контакты" to "Контакти", "Каналы" to "Канали", "Профиль" to "Профіль", "Поиск" to "Пошук", "Сообщение" to "Повідомлення", "Начните общение" to "Почніть спілкування", "В сети" to "У мережі", "печатает…" to "друкує…", "Изменить аватар" to "Змінити аватар", "Изменить профиль" to "Редагувати профіль", "Безопасность" to "Безпека", "Уведомления" to "Сповіщення", "Конфиденциальность" to "Конфіденційність", "Оформление" to "Оформлення", "Язык" to "Мова", "О приложении" to "Про застосунок", "Добавить" to "Додати", "Создать" to "Створити", "Отправить" to "Надіслати", "Ответить" to "Відповісти", "Удалить" to "Видалити", "Подписка активна" to "Підписка активна", "Получить номер" to "Отримати номер"),
         "be" to mapOf("Чаты" to "Чаты", "Контакты" to "Кантакты", "Каналы" to "Каналы", "Профиль" to "Профіль", "Поиск" to "Пошук", "Сообщение" to "Паведамленне", "Начните общение" to "Пачніце размову", "В сети" to "У сетцы", "печатает…" to "піша…", "Изменить аватар" to "Змяніць аватар", "Изменить профиль" to "Змяніць профіль", "Безопасность" to "Бяспека", "Уведомления" to "Апавяшчэнні", "Конфиденциальность" to "Прыватнасць", "Оформление" to "Афармленне", "Язык" to "Мова", "О приложении" to "Пра праграму", "Добавить" to "Дадаць", "Создать" to "Стварыць", "Отправить" to "Адправіць", "Ответить" to "Адказаць", "Удалить" to "Выдаліць", "Подписка активна" to "Падпіска актыўная", "Получить номер" to "Атрымаць нумар")
     )
-    return dictionaries[appLanguage]?.get(value) ?: value
+    val extra = mapOf(
+        "en" to mapOf("Пока здесь пусто" to "Nothing here yet", "Создай чат, группу или канал" to "Create a chat, group or channel", "Добавить контакт" to "Add contact", "Контактов пока нет" to "No contacts yet", "Вложение" to "Attachment", "Ответ на сообщение" to "Replying to", "Отмена" to "Cancel", "Закрыть" to "Close", "Сохранить" to "Save", "Изменить профиль" to "Edit profile", "Выбери язык интерфейса" to "Choose interface language", "Ваш KayroMess ID" to "Your KayroMess ID", "Внутренний номер KayroMess" to "Internal KayroMess number", "Твой номер KayroMess" to "Your KayroMess number", "Панель администратора" to "Admin panel", "Панель разработчика" to "Developer panel", "Звонок KayroMess — демо" to "KayroMess call — demo", "Голосовой звонок" to "Voice call", "Видеозвонок" to "Video call", "Готово" to "Done"),
+        "uk" to mapOf("Пока здесь пусто" to "Тут поки порожньо", "Создай чат, группу или канал" to "Створи чат, групу або канал", "Добавить контакт" to "Додати контакт", "Контактов пока нет" to "Контактів поки немає", "Вложение" to "Вкладення", "Ответ на сообщение" to "Відповідь на повідомлення", "Отмена" to "Скасувати", "Закрыть" to "Закрити", "Сохранить" to "Зберегти", "Изменить профиль" to "Редагувати профіль", "Выбери язык интерфейса" to "Обери мову інтерфейсу", "Ваш KayroMess ID" to "Ваш KayroMess ID", "Внутренний номер KayroMess" to "Внутрішній номер KayroMess", "Твой номер KayroMess" to "Твій номер KayroMess", "Панель администратора" to "Панель адміністратора", "Панель разработчика" to "Панель розробника", "Звонок KayroMess — демо" to "Дзвінок KayroMess — демо", "Голосовой звонок" to "Голосовий дзвінок", "Видеозвонок" to "Відеодзвінок", "Готово" to "Готово"),
+        "be" to mapOf("Пока здесь пусто" to "Пакуль тут пуста", "Создай чат, группу или канал" to "Ствары чат, групу або канал", "Добавить контакт" to "Дадаць кантакт", "Контактов пока нет" to "Пакуль няма кантактаў", "Вложение" to "Укладанне", "Ответ на сообщение" to "Адказ на паведамленне", "Отмена" to "Адмена", "Закрыть" to "Закрыць", "Сохранить" to "Захаваць", "Изменить профиль" to "Змяніць профіль", "Выбери язык интерфейса" to "Выберы мову інтэрфейсу", "Ваш KayroMess ID" to "Ваш KayroMess ID", "Внутренний номер KayroMess" to "Унутраны нумар KayroMess", "Твой номер KayroMess" to "Твой нумар KayroMess", "Панель администратора" to "Панэль адміністратара", "Панель разработчика" to "Панэль распрацоўшчыка", "Звонок KayroMess — демо" to "Званок KayroMess — дэма", "Голосовой звонок" to "Галасавы званок", "Видеозвонок" to "Відэазванок", "Готово" to "Гатова")
+    )
+    return dictionaries[appLanguage]?.get(value) ?: extra[appLanguage]?.get(value) ?: value
 }
 
 data class KMMessage(
@@ -645,7 +650,7 @@ private fun KayroMessRoot() {
                 Text(if (message.edited) "Сообщение изменено" else "Сообщение не изменялось")
                 Text(if (message.mine) "Отправитель: вы" else "Отправитель: собеседник")
                 Text("Статус: сохранено на этом устройстве. Данные о прочтении пока не синхронизируются с сервером.", fontSize = 12.sp, color = Muted)
-            } }, confirmButton = { TextButton(onClick = { infoMessage = null }) { Text("Закрыть") } })
+            } }, confirmButton = { TextButton(onClick = { infoMessage = null }) { Text(localized("Закрыть")) } })
     }
 
     editor?.let { (chatId, old) -> EditMessageDialog(old.text, onDismiss = { editor = null }) { newText -> updateMessage(chatId, old.copy(text = newText, edited = true)); editor = null } }
@@ -732,11 +737,11 @@ private fun BottomNavBar(currentTab: String, onTab: (String) -> Unit) {
 private fun MainListPage(title: String, items: List<KMChat>, onOpen: (KMChat) -> Unit, onCreate: () -> Unit, search: String = "", onSearch: (String) -> Unit = {}, showSearch: Boolean = false, statusLine: String = "Официальные чаты KayroMess") {
     Column(Modifier.fillMaxSize().background(Page)) {
         Row(Modifier.fillMaxWidth().background(SurfaceWhite).padding(horizontal = 20.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) { Text(title, fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Ink); Text(statusLine, fontSize = 12.sp, color = Muted) }
+            Column(Modifier.weight(1f)) { Text(localized(title), fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Ink); Text(localized(statusLine), fontSize = 12.sp, color = Muted) }
             Box(Modifier.size(42.dp).clip(CircleShape).background(PaleAccent).clickable { onCreate() }, Alignment.Center) { SpriteOrText("compose_new_chat", "+", 22) }
         }
         if (showSearch) TextField(value = search, onValueChange = onSearch, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).height(54.dp), placeholder = { Text(localized("Поиск"), color = Muted) }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = TextFieldDefaults.colors(focusedContainerColor = SurfaceWhite, unfocusedContainerColor = SurfaceWhite, focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
-        if (items.isEmpty()) Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) { Column(horizontalAlignment = Alignment.CenterHorizontally) { Text("Пока здесь пусто", color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 17.sp); Spacer(Modifier.height(6.dp)); Text("Создай чат, группу или канал", color = Muted, fontSize = 13.sp); Spacer(Modifier.height(16.dp)); Button(onClick = onCreate, shape = RoundedCornerShape(14.dp)) { Text("Создать") } } }
+        if (items.isEmpty()) Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) { Column(horizontalAlignment = Alignment.CenterHorizontally) { Text(localized("Пока здесь пусто"), color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 17.sp); Spacer(Modifier.height(6.dp)); Text(localized("Создай чат, группу или канал"), color = Muted, fontSize = 13.sp); Spacer(Modifier.height(16.dp)); Button(onClick = onCreate, shape = RoundedCornerShape(14.dp)) { Text(localized("Создать")) } } }
         else LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 8.dp)) { items(items, key = { it.id }) { chat -> ChatRow(chat) { onOpen(chat) } } }
     }
 }
@@ -763,9 +768,9 @@ private fun ContactsPage(contacts: List<KMChat>, onOpen: (KMChat) -> Unit, onAdd
         }
         if (contacts.isEmpty()) Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Контактов пока нет", color = Ink, fontWeight = FontWeight.SemiBold)
+                Text(localized("Контактов пока нет"), color = Ink, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(6.dp)); Text("Добавь пользователя по его KayroMess ID", color = Muted, fontSize = 12.sp)
-                Spacer(Modifier.height(14.dp)); Button(onClick = onAdd, shape = RoundedCornerShape(14.dp)) { Text("Добавить контакт") }
+                Spacer(Modifier.height(14.dp)); Button(onClick = onAdd, shape = RoundedCornerShape(14.dp)) { Text(localized("Добавить контакт")) }
             }
         } else LazyColumn { items(contacts, key = { it.id }) { ChatRow(it) { onOpen(it) } } }
     }
@@ -803,7 +808,7 @@ private fun ProfilePage(name: String, username: String, bio: String, avatar: Str
             Surface(color = Page, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().clickable { onShowNumber() }) {
                 Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Внутренний номер KayroMess", color = Muted, fontSize = 11.sp)
+                        Text(localized("Внутренний номер KayroMess"), color = Muted, fontSize = 11.sp)
                         Text(if (internalNumber.isBlank()) "Нажми «Получить номер»" else "•••••••••", color = Ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                     }
                     TextButton(onClick = onShowNumber) { Text(localized("Получить номер")) }
@@ -819,7 +824,7 @@ private fun ProfilePage(name: String, username: String, bio: String, avatar: Str
             Spacer(Modifier.height(16.dp)); OutlinedButton(onClick = onEdit, shape = RoundedCornerShape(12.dp)) { SpriteOrText("edit_profile", "✎", 17); Spacer(Modifier.width(7.dp)); Text("Изменить профиль") }
             Spacer(Modifier.height(12.dp))
             Button(onClick = onManageBadges, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) {
-                Text(if (isAdmin) "ПАНЕЛЬ РАЗРАБОТЧИКА" else "ПАНЕЛЬ АДМИНИСТРАТОРА")
+                Text(localized(if (isAdmin) "Панель разработчика" else "Панель администратора").uppercase(Locale.ROOT))
             }
             Text(if (isAdmin) "Права владельца подтверждены сервером" else "Если ты владелец, проверь ADMIN_EMAIL в настройках Wispbyte.", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 5.dp))
             if (isAdmin) { Spacer(Modifier.height(8.dp)); OutlinedButton(onClick = onPublishNews, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) { Text("Опубликовать новость") } }
@@ -902,7 +907,7 @@ private fun InternalNumberDialog(number: String, onDismiss: () -> Unit) {
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Твой номер KayroMess") },
+        title = { Text(localized("Твой номер KayroMess")) },
         text = {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                 Text("Внутренний номер аккаунта", color = Muted, fontSize = 12.sp)
@@ -922,12 +927,12 @@ private fun CallDemoDialog(onDismiss: () -> Unit) {
     var started by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Звонок KayroMess — демо") },
+        title = { Text(localized("Звонок KayroMess — демо")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(if (started) "Демонстрационный экран вызова открыт." else "Выбери тип демонстрационного вызова.", color = Muted, fontSize = 13.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = mode == "Голосовой звонок", onClick = { mode = "Голосовой звонок"; started = false }, label = { Text("Голосовой") })
+                    FilterChip(selected = mode == "Голосовой звонок", onClick = { mode = "Голосовой звонок"; started = false }, label = { Text(localized("Голосовой звонок")) })
                     FilterChip(selected = mode == "Видеозвонок", onClick = { mode = "Видеозвонок"; started = false }, label = { Text("Видео") })
                 }
                 Surface(color = Page, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
@@ -988,7 +993,7 @@ private fun SettingsPage(title: String, dark: Boolean, securityLock: Boolean, no
                 SettingChoice("Тёмная тема", dark) { onDark(true) }
             }
             "Язык" -> Column(Modifier.fillMaxWidth().background(SurfaceWhite).padding(18.dp)) {
-                Text("Выбери язык интерфейса", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
+                Text(localized("Выбери язык интерфейса"), color = Muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
                 SettingChoice("Русский", language == "ru") { onLanguage("ru") }
                 SettingChoice("Українська", language == "uk") { onLanguage("uk") }
                 SettingChoice("Беларуская", language == "be") { onLanguage("be") }
@@ -1064,7 +1069,7 @@ private fun ChatPage(chat: KMChat, draft: String, replyToId: Long?, deletingMess
         Column(Modifier.fillMaxWidth().background(SurfaceWhite).padding(horizontal = 10.dp, vertical = 8.dp)) {
             AnimatedVisibility(replyMessage != null) {
                 Row(Modifier.fillMaxWidth().padding(bottom = 8.dp).background(PaleAccent, RoundedCornerShape(10.dp)).padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) { Text("Ответ на сообщение", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold); Text(replyMessage?.text ?: "Вложение", color = Ink, fontSize = 12.sp, maxLines = 1) }
+                    Column(Modifier.weight(1f)) { Text(localized("Ответ на сообщение"), color = Accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold); Text(replyMessage?.text ?: "Вложение", color = Ink, fontSize = 12.sp, maxLines = 1) }
                     Text("×", Modifier.clickable { onCancelReply() }, color = Accent, fontSize = 20.sp)
                 }
             }
@@ -1297,7 +1302,7 @@ private fun ProfileEditDialog(name: String, username: String, bio: String, onDis
                 OutlinedTextField(b, { b = it }, label = { Text("О себе") }, minLines = 2)
             }
         },
-        confirmButton = { TextButton(onClick = { if (n.isNotBlank() && validUsername) onSave(n.trim(), u.trim(), b.trim()) }, enabled = n.isNotBlank() && validUsername) { Text("Сохранить") } },
+        confirmButton = { TextButton(onClick = { if (n.isNotBlank() && validUsername) onSave(n.trim(), u.trim(), b.trim()) }, enabled = n.isNotBlank() && validUsername) { Text(localized("Сохранить")) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } }
     )
 }
