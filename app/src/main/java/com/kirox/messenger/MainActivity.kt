@@ -651,7 +651,7 @@ private fun KayroMessRoot() {
                 Text("Отправлено: ${SimpleDateFormat("dd.MM.yyyy, HH:mm", Locale.getDefault()).format(Date(message.id))}")
                 Text(if (message.edited) "Сообщение изменено" else "Сообщение не изменялось")
                 Text(if (message.mine) "Отправитель: вы" else "Отправитель: собеседник")
-                Text("Статус: сохранено на этом устройстве. Данные о прочтении пока не синхронизируются с сервером.", fontSize = 12.sp, color = Muted)
+                Text(if (message.mine) { if (message.read) "Прочитано собеседником" else "Отправлено, ожидает прочтения" } else "Получено от собеседника", fontSize = 12.sp, color = Muted)
             } }, confirmButton = { TextButton(onClick = { infoMessage = null }) { Text(localized("Закрыть")) } })
     }
 
