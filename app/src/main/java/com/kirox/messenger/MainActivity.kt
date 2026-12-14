@@ -864,6 +864,60 @@ private fun UserProfilePage(user: JSONObject, online: Boolean, lastSeen: Long, o
 }
 
 @Composable
+private fun InternalNumberDialog(number: String, onDismiss: () -> Unit) {
+    var shown by remember { mutableStateOf("000000000") }
+    LaunchedEffect(number) {
+        repeat(18) {
+            shown = (1..9).map { ('0'..'9').random() }.joinToString("")
+            delay(45)
+        }
+        shown = number.ifBlank { "000000000" }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Твой номер KayroMess") },
+        text = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                Text("Внутренний номер аккаунта", color = Muted, fontSize = 12.sp)
+                AnimatedContent(targetState = shown, transitionSpec = { fadeIn(tween(100)) togetherWith fadeOut(tween(70)) }, label = "number-reveal") {
+                    Text(it, color = Accent, fontSize = 31.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+                }
+                Text("Это не номер телефона. По нему можно будет находить аккаунт внутри KayroMess.", color = Muted, fontSize = 11.sp)
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Готово") } }
+    )
+}
+
+@Composable
+private fun CallDemoDialog(onDismiss: () -> Unit) {
+    var mode by remember { mutableStateOf("Голосовой звонок") }
+    var started by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Звонок KayroMess — демо") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(if (started) "Демонстрационный экран вызова открыт." else "Выбери тип демонстрационного вызова.", color = Muted, fontSize = 13.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = mode == "Голосовой звонок", onClick = { mode = "Голосовой звонок"; started = false }, label = { Text("Голосовой") })
+                    FilterChip(selected = mode == "Видеозвонок", onClick = { mode = "Видеозвонок"; started = false }, label = { Text("Видео") })
+                }
+                Surface(color = Page, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(if (mode == "Видеозвонок") "▣" else "☎", color = Accent, fontSize = 38.sp)
+                        Text(mode, color = Ink, fontWeight = FontWeight.SemiBold)
+                        Text(if (started) "Соединение не подключено — это UI-демо" else "Предпросмотр интерфейса вызова", color = Muted, fontSize = 11.sp)
+                    }
+                }
+            }
+        },
+        confirmButton = { Button(onClick = { if (started) onDismiss() else started = true }) { Text(if (started) "Завершить" else "Открыть демо") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Закрыть") } }
+    )
+}
+
+@Composable
 private fun BadgeMark(type: String) {
     val isDev = type == "dev"
     Box(Modifier.size(if (isDev) 17.dp else 18.dp).clip(CircleShape).background(if (isDev) Color(0xFF287EDB) else Color(0xFF138A82)), Alignment.Center) {
@@ -1292,7 +1346,7 @@ private fun saveChats(prefs: android.content.SharedPreferences, chats: List<KMCh
     chats.forEach { chat ->
         val obj = JSONObject().put("id", chat.id).put("title", chat.title).put("kind", chat.kind).put("subtitle", chat.subtitle).put("avatar", chat.avatar)
         val messages = JSONArray()
-        chat.messages.forEach { m -> messages.put(JSONObject().put("id", m.id).put("text", m.text).put("mine", m.mine).put("time", m.time).put("reaction", m.reaction).put("reply", m.reply).put("edited", m.edited).put("replyToId", m.replyToId ?: JSONObject.NULL).put("forwardedFrom", m.forwardedFrom).put("mediaUri", m.mediaUri).put("mediaType", m.mediaType).put("replyPreview", m.replyPreview).put("read", m.read)) }
+        chat.messages.forEach { m -> messages.put(JSONObject().put("id", m.id).put("text", m.text).put("mine", m.mine).put("time", m.time).put("reaction", m.reaction).put("reply", m.reply).put("edited", m.edited).put("replyToId", m.replyToId ?: JSONObject.NULL).put("forwardedFrom", m.forwardedFrom).put("mediaUri", m.mediaUri).put("mediaType", m.mediaType).put("caption", m.caption).put("replyPreview", m.replyPreview).put("read", m.read)) }
         obj.put("messages", messages); array.put(obj)
     }
     prefs.edit().putString("chats", array.toString()).apply()
@@ -1307,7 +1361,7 @@ private fun loadChats(prefs: android.content.SharedPreferences): List<KMChat> {
             val o = array.getJSONObject(i); val messagesJson = o.optJSONArray("messages") ?: JSONArray()
             val messages = (0 until messagesJson.length()).map { j ->
                 val m = messagesJson.getJSONObject(j); val replyId = if (m.isNull("replyToId")) null else m.optLong("replyToId")
-                KMMessage(m.optLong("id"), m.optString("text"), m.optBoolean("mine"), m.optString("time"), m.optString("reaction"), m.optString("reply"), m.optBoolean("edited"), replyId, m.optString("forwardedFrom"), m.optString("mediaUri"), m.optString("mediaType"), m.optString("replyPreview"), m.optBoolean("read"))
+                KMMessage(m.optLong("id"), m.optString("text"), m.optBoolean("mine"), m.optString("time"), m.optString("reaction"), m.optString("reply"), m.optBoolean("edited"), replyId, m.optString("forwardedFrom"), m.optString("mediaUri"), m.optString("mediaType"), m.optString("replyPreview"), m.optBoolean("read"), m.optString("caption"))
             }
             KMChat(o.optLong("id"), o.optString("title"), o.optString("kind"), o.optString("subtitle"), messages, o.optString("avatar"))
         }
