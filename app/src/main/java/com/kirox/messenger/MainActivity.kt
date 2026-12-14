@@ -642,18 +642,27 @@ private fun KayroMessRoot() {
 
     if (badgeManagerOpen && isAdmin) AlertDialog(
         onDismissRequest = { badgeManagerOpen = false },
-        title = { Text("Статусы KayroMess") },
-        text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Выдавать статусы можно только через аккаунт разработчика.", color = Muted, fontSize = 12.sp)
+        title = { Text("Панель разработчика") },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Text("Выдача значков и KayroMess Plus пользователям.", color = Muted, fontSize = 12.sp)
             OutlinedTextField(value = badgeTarget, onValueChange = { badgeTarget = it.uppercase(Locale.ROOT).take(11) }, label = { Text("ID пользователя KM-XXXXXXXX") }, singleLine = true)
             Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(badgeDeveloper, { badgeDeveloper = it }); Text("Галочка разработчика") }
             Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(badgePartner, { badgePartner = it }); Text("Значок партнёра") }
+            OutlinedTextField(value = subscriptionDays, onValueChange = { subscriptionDays = it.filter(Char::isDigit).take(4) }, label = { Text("Дней подписки Plus (0 — снять)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
         } },
-        confirmButton = { TextButton(onClick = {
-            scope.launch { try { KayroApi.setBadges(authToken, badgeTarget.trim(), badgeDeveloper, badgePartner); Toast.makeText(context, "Статусы обновлены", Toast.LENGTH_SHORT).show(); badgeManagerOpen = false } catch (e: Exception) { Toast.makeText(context, e.message ?: "Не удалось обновить статусы", Toast.LENGTH_LONG).show() } }
-        }, enabled = badgeTarget.matches(Regex("KM-[A-Z0-9]{8}"))) { Text("Сохранить") } },
-        dismissButton = { TextButton(onClick = { badgeManagerOpen = false }) { Text("Отмена") } }
+        confirmButton = { Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            TextButton(onClick = {
+                scope.launch { try { KayroApi.setBadges(authToken, badgeTarget.trim(), badgeDeveloper, badgePartner); Toast.makeText(context, "Значки обновлены", Toast.LENGTH_SHORT).show() } catch (e: Exception) { Toast.makeText(context, e.message ?: "Не удалось обновить значки", Toast.LENGTH_LONG).show() } }
+            }, enabled = badgeTarget.matches(Regex("KM-[A-Z0-9]{8}"))) { Text("Значки") }
+            Button(onClick = {
+                scope.launch { try { KayroApi.grantSubscription(authToken, badgeTarget.trim(), subscriptionDays.toIntOrNull() ?: 30); Toast.makeText(context, "Подписка обновлена", Toast.LENGTH_SHORT).show() } catch (e: Exception) { Toast.makeText(context, e.message ?: "Не удалось выдать подписку", Toast.LENGTH_LONG).show() } }
+            }, enabled = badgeTarget.matches(Regex("KM-[A-Z0-9]{8}"))) { Text("Выдать Plus") }
+        } },
+        dismissButton = { TextButton(onClick = { badgeManagerOpen = false }) { Text("Закрыть") } }
     )
+
+    if (numberDialog) InternalNumberDialog(internalNumber, onDismiss = { numberDialog = false })
+    if (callDemoOpen) CallDemoDialog(onDismiss = { callDemoOpen = false })
 
     if (adminNewsOpen && isAdmin) NewsComposeDialog(
         error = adminNewsError,
@@ -873,7 +882,7 @@ private fun ProfileItem(icon: String, title: String, subtitle: String, onClick: 
 }
 
 @Composable
-private fun SettingsPage(title: String, dark: Boolean, securityLock: Boolean, notifications: Boolean, hidePhone: Boolean, hideLastSeen: Boolean, onBack: () -> Unit, onDark: (Boolean) -> Unit, onSecurity: (Boolean) -> Unit, onNotifications: (Boolean) -> Unit, onHidePhone: (Boolean) -> Unit, onHideLastSeen: (Boolean) -> Unit) {
+private fun SettingsPage(title: String, dark: Boolean, securityLock: Boolean, notifications: Boolean, hidePhone: Boolean, hideLastSeen: Boolean, language: String, onBack: () -> Unit, onDark: (Boolean) -> Unit, onSecurity: (Boolean) -> Unit, onNotifications: (Boolean) -> Unit, onHidePhone: (Boolean) -> Unit, onHideLastSeen: (Boolean) -> Unit, onLanguage: (String) -> Unit) {
     Column(Modifier.fillMaxSize().background(Page).verticalScroll(rememberScrollState())) {
         Row(Modifier.fillMaxWidth().background(SurfaceWhite).padding(horizontal = 16.dp, vertical = 15.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("‹", Modifier.clickable { onBack() }.padding(end = 14.dp), fontSize = 30.sp, color = Ink)
@@ -898,8 +907,11 @@ private fun SettingsPage(title: String, dark: Boolean, securityLock: Boolean, no
                 SettingChoice("Тёмная тема", dark) { onDark(true) }
             }
             "Язык" -> Column(Modifier.fillMaxWidth().background(SurfaceWhite).padding(18.dp)) {
-                SettingChoice("Русский", true) { }
-                Text("Другие языки пока не добавлены.", color = Muted, fontSize = 12.sp)
+                Text("Выбери язык интерфейса", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
+                SettingChoice("Русский", language == "ru") { onLanguage("ru") }
+                SettingChoice("Українська", language == "uk") { onLanguage("uk") }
+                SettingChoice("Беларуская", language == "be") { onLanguage("be") }
+                SettingChoice("English", language == "en") { onLanguage("en") }
             }
             "Kayro Coins" -> Column(Modifier.fillMaxWidth().background(SurfaceWhite).padding(18.dp)) {
                 Text("Kayro Coins", color = Ink, fontWeight = FontWeight.Bold, fontSize = 20.sp)
