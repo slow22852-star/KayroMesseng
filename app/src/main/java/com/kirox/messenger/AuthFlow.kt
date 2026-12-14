@@ -88,6 +88,11 @@ internal object KayroApi {
     suspend fun ping(token: String) = post("/api/presence/ping", JSONObject(), token)
     suspend fun presence(token: String) = get("/api/presence", token)
     suspend fun lookupUser(token: String, id: String) = get("/api/users/by-id/$id", token)
+    suspend fun sendMessage(token: String, recipientId: String, text: String) =
+        post("/api/messages/send", JSONObject().put("recipient_id", recipientId).put("text", text), token)
+    suspend fun messages(token: String, peerId: String) = get("/api/messages/$peerId", token)
+    suspend fun updateProfile(token: String, name: String, surname: String, username: String, avatar: String) =
+        post("/api/profile/update", JSONObject().put("name", name).put("surname", surname).put("username", username).put("avatar", avatar), token)
     suspend fun publishNews(token: String, title: String, body: String) =
         post("/api/admin/news", JSONObject().put("title", title).put("body", body), token)
 
