@@ -29,6 +29,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.io.DataOutputStream
 
 private val AuthBase = Color(0xFF101725)
 private val AuthPanel = Color(0xFF1A2536)
@@ -83,6 +84,43 @@ internal object KayroApi {
             json
         } finally { connection.disconnect() }
     }
+
+    suspend fun uploadMedia(token: String, fileName: String, mimeType: String, bytes: ByteArray): JSONObject = withContext(Dispatchers.IO) {
+        val boundary = "----KayroMessBoundary" + System.currentTimeMillis()
+        val connection = URL(base + "/api/media/upload").openConnection() as HttpURLConnection
+        connection.requestMethod = "POST"
+        connection.connectTimeout = 20000
+        connection.readTimeout = 45000
+        connection.doOutput = true
+        connection.setRequestProperty("Authorization", "Bearer $token")
+        connection.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+        try {
+            DataOutputStream(connection.outputStream).use { out ->
+                out.writeBytes("--$boundary\r\n")
+                out.writeBytes("Content-Disposition: form-data; name=\"file\"; filename=\"$fileName\"\r\n")
+                out.writeBytes("Content-Type: $mimeType\r\n\r\n")
+                out.write(bytes)
+                out.writeBytes("\r\n--$boundary--\r\n")
+                out.flush()
+            }
+            val stream = if (connection.responseCode in 200..299) connection.inputStream else connection.errorStream
+            val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            val json = if (response.isBlank()) JSONObject() else JSONObject(response)
+            if (connection.responseCode !in 200..299) throw IllegalStateException(json.opt("detail")?.toString() ?: "Не удалось загрузить файл")
+            json
+        } finally { connection.disconnect() }
+    }
+
+    fun absoluteMediaUrl(path: String): String = if (path.startsWith("http")) path else base + path
+
+    suspend fun typing(token: String, peerId: String) =
+        post("/api/typing/$peerId", JSONObject().put("typing", true), token)
+    suspend fun isPeerTyping(token: String, peerId: String) = get("/api/typing/$peerId", token).optBoolean("typing")
+    suspend fun grantSubscription(token: String, userId: String, days: Int) =
+        post("/api/admin/subscription/$userId", JSONObject().put("days", days), token)
+
+    suspend fun sendMediaMessage(token: String, recipientId: String, mediaUrl: String, mediaType: String, replyToId: Long? = null, caption: String = "") =
+        post("/api/messages/send", JSONObject().put("recipient_id", recipientId).put("text", "").put("media_url", mediaUrl).put("media_type", mediaType).put("reply_to_id", replyToId ?: JSONObject.NULL).put("caption", caption), token)
 
     suspend fun profileMe(token: String) = get("/api/profile/me", token)
     suspend fun news(token: String) = get("/api/news", token)
