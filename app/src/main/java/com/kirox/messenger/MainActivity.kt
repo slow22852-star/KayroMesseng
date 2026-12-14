@@ -45,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -670,10 +671,44 @@ private fun EditMessageDialog(initial: String, onDismiss: () -> Unit, onSave: (S
 
 @Composable
 private fun SpriteOrText(name: String, fallback: String, size: Int, tint: Color = Ink) {
-    val context = LocalContext.current
-    val id = remember(name) { context.resources.getIdentifier(name, "drawable", context.packageName) }
-    if (id != 0) Image(painter = androidx.compose.ui.res.painterResource(id), contentDescription = null, modifier = Modifier.size(size.dp))
-    else Text(fallback, color = tint, fontSize = (size * 0.82f).sp, fontWeight = FontWeight.Medium)
+    val id = when (name) {
+        "chat_bubble" -> R.drawable.km_ic_message_circle
+        "add_contact" -> R.drawable.km_ic_user_plus
+        "channel_broadcast" -> R.drawable.km_ic_broadcast
+        "profile" -> R.drawable.km_ic_user
+        "compose_new_chat" -> R.drawable.km_ic_message_plus
+        "edit_profile" -> R.drawable.km_ic_user_edit
+        "more_options" -> R.drawable.km_ic_dots
+        "attachment_paperclip" -> R.drawable.km_ic_paperclip
+        "send_message" -> R.drawable.km_ic_send
+        "photo_gallery" -> R.drawable.km_ic_photo
+        "video_camera" -> R.drawable.km_ic_video
+        "video_player" -> R.drawable.km_ic_gif
+        "emoji_face" -> R.drawable.km_ic_mood_smile
+        "reply_message" -> R.drawable.km_ic_corner_up_left
+        "edit_message" -> R.drawable.km_ic_edit
+        "copy" -> R.drawable.km_ic_copy
+        "forward_message" -> R.drawable.km_ic_share_3
+        "about_info" -> R.drawable.km_ic_info_circle
+        "delete_message" -> R.drawable.km_ic_trash
+        "notification_bell_filled" -> R.drawable.km_ic_bell
+        "privacy_shield" -> R.drawable.km_ic_shield_lock
+        "appearance_theme" -> R.drawable.km_ic_palette
+        "language_globe" -> R.drawable.km_ic_world
+        "gift" -> R.drawable.km_ic_gift
+        "account_security" -> R.drawable.km_ic_shield_check
+        else -> 0
+    }
+    if (id != 0) {
+        Image(
+            painter = androidx.compose.ui.res.painterResource(id),
+            contentDescription = null,
+            modifier = Modifier.size(size.dp),
+            colorFilter = ColorFilter.tint(tint)
+        )
+    } else {
+        Text(fallback, color = tint, fontSize = (size * 0.82f).sp, fontWeight = FontWeight.Medium)
+    }
 }
 
 private fun saveChats(prefs: android.content.SharedPreferences, chats: List<KMChat>) {
