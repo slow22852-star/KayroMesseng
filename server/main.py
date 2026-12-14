@@ -102,6 +102,7 @@ def init_db() -> None:
             "ALTER TABLE messages ADD COLUMN reaction TEXT NOT NULL DEFAULT ''",
             "ALTER TABLE messages ADD COLUMN caption TEXT NOT NULL DEFAULT ''",
             "ALTER TABLE messages ADD COLUMN read_at INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE messages ADD COLUMN reply_to_id INTEGER",
             "ALTER TABLE users ADD COLUMN developer_badge INTEGER NOT NULL DEFAULT 0",
             "ALTER TABLE users ADD COLUMN partner_badge INTEGER NOT NULL DEFAULT 0",
             "ALTER TABLE users ADD COLUMN bio TEXT NOT NULL DEFAULT ''",
@@ -233,6 +234,7 @@ class NewsPost(BaseModel):
 class SendMessage(BaseModel):
     recipient_id: str = Field(min_length=3, max_length=20)
     text: str = Field(min_length=1, max_length=4000)
+    reply_to_id: int | None = Field(default=None, ge=1)
 
 
 @app.get("/health")
@@ -450,9 +452,17 @@ def send_message(data: SendMessage, user=Depends(current_user)):
         recipient = conn.execute("SELECT id FROM users WHERE id=?", (recipient_id,)).fetchone()
         if not recipient:
             raise HTTPException(status_code=404, detail="Получатель не найден")
+        reply_to_id = data.reply_to_id
+        if reply_to_id is not None:
+            reply = conn.execute(
+                "SELECT id FROM messages WHERE id=? AND ((sender_id=? AND recipient_id=?) OR (sender_id=? AND recipient_id=?))",
+                (reply_to_id, user["id"], recipient_id, recipient_id, user["id"]),
+            ).fetchone()
+            if not reply:
+                raise HTTPException(status_code=404, detail="Сообщение для ответа не найдено")
         cursor = conn.execute(
-            "INSERT INTO messages(sender_id,recipient_id,text,created_at) VALUES(?,?,?,?)",
-            (user["id"], recipient_id, message_text, int(time.time())),
+            "INSERT INTO messages(sender_id,recipient_id,text,created_at,reply_to_id) VALUES(?,?,?,?,?)",
+            (user["id"], recipient_id, message_text, int(time.time()), reply_to_id),
         )
         row = conn.execute("SELECT * FROM messages WHERE id=?", (cursor.lastrowid,)).fetchone()
     return {"ok": True, "message": dict(row)}
@@ -469,16 +479,30 @@ def get_messages(peer_id: str, after_id: int = 0, user=Depends(current_user)):
             raise HTTPException(status_code=404, detail="Собеседник не найден")
         rows = conn.execute(
             """
-            SELECT id, sender_id, recipient_id, text, created_at, reaction, caption, read_at
-            FROM messages
-            WHERE ((sender_id=? AND recipient_id=?) OR (sender_id=? AND recipient_id=?))
-              AND id>?
-            ORDER BY id ASC
+            SELECT m.id, m.sender_id, m.recipient_id, m.text, m.created_at,
+                   m.reaction, m.caption, m.read_at, m.reply_to_id,
+                   COALESCE((SELECT r.text FROM messages r WHERE r.id=m.reply_to_id), '') AS reply_preview
+            FROM messages m
+            WHERE ((m.sender_id=? AND m.recipient_id=?) OR (m.sender_id=? AND m.recipient_id=?))
+              AND m.id>?
+            ORDER BY m.id ASC
             LIMIT 500
             """,
             (user["id"], peer_id, peer_id, user["id"], max(0, after_id)),
         ).fetchall()
     return {"ok": True, "items": [dict(row) for row in rows]}
+
+
+@app.post("/api/messages/{message_id}/delete")
+def delete_message(message_id: int, user=Depends(current_user)):
+    with db() as conn:
+        row = conn.execute("SELECT sender_id FROM messages WHERE id=?", (message_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Сообщение не найдено")
+        if row["sender_id"] != user["id"]:
+            raise HTTPException(status_code=403, detail="Удалить это сообщение может только автор")
+        conn.execute("DELETE FROM messages WHERE id=?", (message_id,))
+    return {"ok": True, "id": message_id}
 
 
 @app.get("/api/news")
