@@ -1,0 +1,332 @@
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import smtplib
+import sqlite3
+import time
+from contextlib import contextmanager
+from email.message import EmailMessage
+from pathlib import Path
+from typing import Any
+
+from dotenv import load_dotenv
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, EmailStr, Field
+
+load_dotenv()
+
+SECRET_KEY = os.getenv("SECRET_KEY", "")
+ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "").strip().lower()
+SMTP_HOST = os.getenv("SMTP_HOST", "smtp.gmail.com")
+SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
+SMTP_USER = os.getenv("SMTP_USER", "")
+SMTP_PASS = os.getenv("SMTP_PASS", "")
+SMTP_FROM = os.getenv("SMTP_FROM", SMTP_USER)
+DB_PATH = os.getenv("DB_PATH", "./data/kayromess.sqlite3")
+CODE_TTL = 600
+SESSION_TTL = 60 * 60 * 24 * 30
+
+if not SECRET_KEY:
+    raise RuntimeError("SECRET_KEY is required. Set it in the hosting environment.")
+if not ADMIN_EMAIL:
+    raise RuntimeError("ADMIN_EMAIL is required. Set the owner's email in the hosting environment.")
+
+app = FastAPI(title="KayroMess API", version="1.0.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
+)
+
+
+@contextmanager
+def db():
+    path = Path(DB_PATH)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path, timeout=20)
+    conn.row_factory = sqlite3.Row
+    try:
+        conn.execute("PRAGMA journal_mode=WAL")
+        yield conn
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def init_db() -> None:
+    with db() as conn:
+        conn.executescript("""
+        CREATE TABLE IF NOT EXISTS users (
+            id TEXT PRIMARY KEY,
+            email TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            surname TEXT NOT NULL DEFAULT '',
+            username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+            avatar TEXT NOT NULL DEFAULT '',
+            created_at INTEGER NOT NULL,
+            last_seen INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS email_codes (
+            email TEXT PRIMARY KEY,
+            code_hash TEXT NOT NULL,
+            expires_at INTEGER NOT NULL,
+            sent_at INTEGER NOT NULL,
+            attempts INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS service_messages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL,
+            body TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            author_email TEXT NOT NULL
+        );
+        """)
+
+
+@app.on_event("startup")
+def startup() -> None:
+    init_db()
+
+
+def code_digest(email: str, code: str) -> str:
+    return hmac.new(SECRET_KEY.encode(), f"{email}:{code}".encode(), hashlib.sha256).hexdigest()
+
+
+def make_token(payload: dict[str, Any]) -> str:
+    data = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode()
+    encoded = secrets.base64.urlsafe_b64encode(data).decode().rstrip("=")
+    signature = hmac.new(SECRET_KEY.encode(), encoded.encode(), hashlib.sha256).hexdigest()
+    return f"{encoded}.{signature}"
+
+
+def read_token(token: str) -> dict[str, Any]:
+    try:
+        encoded, signature = token.split(".", 1)
+        expected = hmac.new(SECRET_KEY.encode(), encoded.encode(), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(signature, expected):
+            raise ValueError("signature")
+        padded = encoded + "=" * (-len(encoded) % 4)
+        payload = json.loads(secrets.base64.urlsafe_b64decode(padded.encode()))
+        if int(payload.get("exp", 0)) < int(time.time()):
+            raise ValueError("expired")
+        return payload
+    except Exception:
+        raise HTTPException(status_code=401, detail="Сессия недействительна или истекла")
+
+
+def send_code(email: str, code: str) -> None:
+    if not SMTP_USER or not SMTP_PASS:
+        raise HTTPException(status_code=503, detail="Почтовый сервер ещё не настроен")
+    message = EmailMessage()
+    message["Subject"] = "Код входа в KayroMess"
+    message["From"] = SMTP_FROM
+    message["To"] = email
+    message.set_content(
+        f"Ваш код подтверждения KayroMess: {code}\n\n"
+        f"Код действует 10 минут. Никому не сообщайте его. "
+        f"Если вы не запрашивали вход, просто проигнорируйте письмо."
+    )
+    try:
+        with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=20) as smtp:
+            smtp.starttls()
+            smtp.login(SMTP_USER, SMTP_PASS)
+            smtp.send_message(message)
+    except Exception:
+        raise HTTPException(status_code=502, detail="Не удалось отправить письмо. Проверьте настройки почты.")
+
+
+def current_user(authorization: str | None = Header(default=None)) -> sqlite3.Row:
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Требуется вход")
+    payload = read_token(authorization[7:])
+    if payload.get("type") != "session":
+        raise HTTPException(status_code=401, detail="Неверный тип токена")
+    with db() as conn:
+        user = conn.execute("SELECT * FROM users WHERE id=?", (payload.get("sub"),)).fetchone()
+    if not user:
+        raise HTTPException(status_code=401, detail="Пользователь не найден")
+    return user
+
+
+def user_json(user: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "id": user["id"], "email": user["email"], "name": user["name"],
+        "surname": user["surname"], "username": user["username"],
+        "avatar": user["avatar"], "is_admin": user["email"].lower() == ADMIN_EMAIL,
+    }
+
+
+def session_for(user: sqlite3.Row) -> str:
+    return make_token({"type": "session", "sub": user["id"], "exp": int(time.time()) + SESSION_TTL})
+
+
+class RequestCode(BaseModel):
+    email: EmailStr
+
+
+class VerifyCode(BaseModel):
+    email: EmailStr
+    code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
+
+
+class RegisterUser(BaseModel):
+    verification_token: str
+    name: str = Field(min_length=1, max_length=40)
+    surname: str = Field(default="", max_length=50)
+    username: str = Field(min_length=4, max_length=20, pattern=r"^[A-Za-z0-9_]+$")
+    avatar: str = Field(default="", max_length=300)
+
+
+class UpdateProfile(BaseModel):
+    name: str = Field(min_length=1, max_length=40)
+    surname: str = Field(default="", max_length=50)
+    username: str = Field(min_length=4, max_length=20, pattern=r"^[A-Za-z0-9_]+$")
+    avatar: str = Field(default="", max_length=300)
+
+
+class NewsPost(BaseModel):
+    title: str = Field(min_length=1, max_length=100)
+    body: str = Field(min_length=1, max_length=5000)
+
+
+@app.get("/health")
+def health():
+    return {"ok": True, "service": "KayroMess API", "time": int(time.time())}
+
+
+@app.post("/api/auth/request-code")
+def request_code(data: RequestCode, request: Request):
+    email = str(data.email).strip().lower()
+    now = int(time.time())
+    with db() as conn:
+        previous = conn.execute("SELECT sent_at FROM email_codes WHERE email=?", (email,)).fetchone()
+        if previous and now - previous["sent_at"] < 60:
+            wait = 60 - (now - previous["sent_at"])
+            raise HTTPException(status_code=429, detail=f"Повторить запрос можно через {wait} сек.")
+        code = f"{secrets.randbelow(1_000_000):06d}"
+        conn.execute(
+            "INSERT INTO email_codes(email,code_hash,expires_at,sent_at,attempts) VALUES(?,?,?,?,0) "
+            "ON CONFLICT(email) DO UPDATE SET code_hash=excluded.code_hash, expires_at=excluded.expires_at, sent_at=excluded.sent_at, attempts=0",
+            (email, code_digest(email, code), now + CODE_TTL, now),
+        )
+    send_code(email, code)
+    return {"ok": True, "message": "Код отправлен на почту", "expires_in": CODE_TTL}
+
+
+@app.post("/api/auth/verify-code")
+def verify_code(data: VerifyCode):
+    email = str(data.email).strip().lower()
+    now = int(time.time())
+    with db() as conn:
+        row = conn.execute("SELECT * FROM email_codes WHERE email=?", (email,)).fetchone()
+        if not row or row["expires_at"] < now:
+            raise HTTPException(status_code=400, detail="Код истёк. Запросите новый.")
+        if row["attempts"] >= 5:
+            raise HTTPException(status_code=429, detail="Слишком много попыток. Запросите новый код.")
+        if not hmac.compare_digest(row["code_hash"], code_digest(email, data.code)):
+            conn.execute("UPDATE email_codes SET attempts=attempts+1 WHERE email=?", (email,))
+            raise HTTPException(status_code=400, detail="Неверный код")
+        conn.execute("DELETE FROM email_codes WHERE email=?", (email,))
+        user = conn.execute("SELECT * FROM users WHERE email=?", (email,)).fetchone()
+    if user:
+        return {"ok": True, "needs_profile": False, "token": session_for(user), "user": user_json(user)}
+    verify_token = make_token({"type": "verified_email", "email": email, "exp": now + 900})
+    return {"ok": True, "needs_profile": True, "verification_token": verify_token}
+
+
+@app.post("/api/auth/register")
+def register(data: RegisterUser):
+    payload = read_token(data.verification_token)
+    if payload.get("type") != "verified_email":
+        raise HTTPException(status_code=401, detail="Сначала подтвердите почту")
+    email = payload["email"].lower()
+    username = data.username.strip()
+    if not re.fullmatch(r"[A-Za-z0-9_]{4,20}", username):
+        raise HTTPException(status_code=422, detail="Username: 4–20 символов, только латиница, цифры и _")
+    user_id = "KM-" + secrets.token_hex(4).upper()
+    now = int(time.time())
+    try:
+        with db() as conn:
+            conn.execute(
+                "INSERT INTO users(id,email,name,surname,username,avatar,created_at,last_seen) VALUES(?,?,?,?,?,?,?,?)",
+                (user_id, email, data.name.strip(), data.surname.strip(), username, data.avatar.strip(), now, now),
+            )
+            user = conn.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
+    except sqlite3.IntegrityError:
+        with db() as conn:
+            occupied = conn.execute("SELECT 1 FROM users WHERE username=? COLLATE NOCASE", (username,)).fetchone()
+        if occupied:
+            suggestions = [f"{username}{secrets.randbelow(90)+10}" for _ in range(5)]
+            raise HTTPException(status_code=409, detail={"message": "Имя пользователя занято", "suggestions": suggestions})
+        raise HTTPException(status_code=409, detail="Эта почта уже зарегистрирована")
+    return {"ok": True, "token": session_for(user), "user": user_json(user)}
+
+
+@app.get("/api/profile/me")
+def profile_me(user=Depends(current_user)):
+    return {"ok": True, "user": user_json(user)}
+
+
+@app.post("/api/profile/update")
+def profile_update(data: UpdateProfile, user=Depends(current_user)):
+    username = data.username.strip()
+    if not re.fullmatch(r"[A-Za-z0-9_]{4,20}", username):
+        raise HTTPException(status_code=422, detail="Username: 4–20 символов, только латиница, цифры и _")
+    try:
+        with db() as conn:
+            conn.execute("UPDATE users SET name=?,surname=?,username=?,avatar=? WHERE id=?",
+                         (data.name.strip(), data.surname.strip(), username, data.avatar.strip(), user["id"]))
+            updated = conn.execute("SELECT * FROM users WHERE id=?", (user["id"],)).fetchone()
+    except sqlite3.IntegrityError:
+        raise HTTPException(status_code=409, detail="Имя пользователя уже занято")
+    return {"ok": True, "user": user_json(updated)}
+
+
+@app.get("/api/users/by-id/{user_id}")
+def user_by_id(user_id: str, user=Depends(current_user)):
+    with db() as conn:
+        found = conn.execute("SELECT * FROM users WHERE id=?", (user_id.upper(),)).fetchone()
+    if not found:
+        raise HTTPException(status_code=404, detail="Пользователь с таким ID не найден")
+    return {"ok": True, "user": user_json(found)}
+
+
+@app.get("/api/news")
+def get_news(user=Depends(current_user)):
+    with db() as conn:
+        rows = conn.execute("SELECT id,title,body,created_at FROM service_messages ORDER BY id DESC LIMIT 100").fetchall()
+    return {"ok": True, "items": [dict(row) for row in rows]}
+
+
+@app.post("/api/admin/news")
+def publish_news(data: NewsPost, user=Depends(current_user)):
+    if user["email"].lower() != ADMIN_EMAIL:
+        raise HTTPException(status_code=403, detail="Публиковать новости может только владелец")
+    with db() as conn:
+        cursor = conn.execute("INSERT INTO service_messages(title,body,created_at,author_email) VALUES(?,?,?,?)",
+                               (data.title.strip(), data.body.strip(), int(time.time()), user["email"]))
+        item = conn.execute("SELECT id,title,body,created_at FROM service_messages WHERE id=?", (cursor.lastrowid,)).fetchone()
+    return {"ok": True, "item": dict(item)}
+
+
+@app.post("/api/presence/ping")
+def presence_ping(user=Depends(current_user)):
+    with db() as conn:
+        conn.execute("UPDATE users SET last_seen=? WHERE id=?", (int(time.time()), user["id"]))
+    return {"ok": True}
+
+
+@app.get("/api/presence")
+def presence(user=Depends(current_user)):
+    cutoff = int(time.time()) - 90
+    with db() as conn:
+        count = conn.execute("SELECT COUNT(*) AS n FROM users WHERE last_seen>=?", (cutoff,)).fetchone()["n"]
+    return {"ok": True, "online": count, "updated_at": int(time.time())}
