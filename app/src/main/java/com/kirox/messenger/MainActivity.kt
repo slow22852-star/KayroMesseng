@@ -4,12 +4,16 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.graphics.ImageDecoder
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.Base64
 import android.graphics.drawable.AnimatedImageDrawable
 import android.widget.MediaController
 import android.os.Bundle
 import android.graphics.Color as AndroidColor
 import android.widget.ImageView
 import android.widget.VideoView
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -48,6 +52,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -63,6 +68,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -98,7 +104,8 @@ data class KMChat(
     val title: String,
     val kind: String,
     val subtitle: String = "",
-    val messages: List<KMMessage> = emptyList()
+    val messages: List<KMMessage> = emptyList(),
+    val avatar: String = ""
 )
 
 class MainActivity : ComponentActivity() {
@@ -166,6 +173,7 @@ private fun KayroMessRoot() {
     var profileName by rememberSaveable { mutableStateOf(prefs.getString("name", "Пользователь") ?: "Пользователь") }
     var profileUsername by rememberSaveable { mutableStateOf(prefs.getString("username", "kirox") ?: "kirox") }
     var profileBio by rememberSaveable { mutableStateOf(prefs.getString("bio", "") ?: "") }
+    var profileAvatar by rememberSaveable { mutableStateOf(prefs.getString("avatar", "") ?: "") }
     var profileEdit by remember { mutableStateOf(false) }
     var draft by rememberSaveable { mutableStateOf("") }
     var replyToId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -220,17 +228,54 @@ private fun KayroMessRoot() {
     }
 
 
+    LaunchedEffect(authToken, activeId) {
+        val selected = chats.firstOrNull { it.id == activeId }
+        val peerId = selected?.let { Regex("ID:\\s*(KM-[A-Z0-9]{8})").find(it.subtitle)?.groupValues?.get(1) }
+        if (selected?.kind == "Личный чат" && peerId != null) {
+            while (true) {
+                try {
+                    val response = KayroApi.messages(authToken, peerId)
+                    val items = response.optJSONArray("items") ?: JSONArray()
+                    val incoming = (0 until items.length()).map { index ->
+                        val item = items.getJSONObject(index)
+                        KMMessage(item.optLong("id"), item.optString("text"), item.optString("sender_id") == userId,
+                            SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(item.optLong("created_at") * 1000L)))
+                    }
+                    val current = chats.firstOrNull { it.id == selected.id }
+                    if (current != null) {
+                        val merged = (current.messages + incoming).distinctBy { it.id }.sortedBy { it.id }
+                        if (merged != current.messages) persist(chats.map { if (it.id == selected.id) it.copy(messages = merged) else it })
+                    }
+                } catch (_: Exception) { }
+                delay(2500)
+            }
+        }
+    }
+
     fun updateMessage(chatId: Long, message: KMMessage) {
         persist(chats.map { c -> if (c.id == chatId) c.copy(messages = c.messages.map { if (it.id == message.id) message else it }) else c })
     }
     fun sendMessage(text: String) {
         val target = chats.firstOrNull { it.id == activeId } ?: return
         if (text.isBlank()) return
-        val now = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
-        val message = KMMessage(System.currentTimeMillis(), text.trim(), true, now, replyToId = replyToId, replyPreview = target.messages.firstOrNull { it.id == replyToId }?.text?.take(90) ?: "")
-        persist(chats.map { if (it.id == target.id) it.copy(messages = it.messages + message) else it })
-        draft = ""
-        replyToId = null
+        val recipientId = Regex("ID:\\s*(KM-[A-Z0-9]{8})").find(target.subtitle)?.groupValues?.get(1)
+        if (target.kind == "Личный чат" && recipientId != null) {
+            scope.launch {
+                try {
+                    val response = KayroApi.sendMessage(authToken, recipientId, text.trim())
+                    val item = response.optJSONObject("message") ?: JSONObject()
+                    val stamp = item.optLong("created_at") * 1000L
+                    val message = KMMessage(item.optLong("id"), item.optString("text"), true, SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(stamp)))
+                    persist(chats.map { if (it.id == target.id) it.copy(messages = (it.messages.filterNot { m -> m.id == message.id } + message).sortedBy { m -> m.id }) else it })
+                    draft = ""; replyToId = null
+                } catch (e: Exception) { Toast.makeText(context, e.message ?: "Не удалось отправить сообщение", Toast.LENGTH_LONG).show() }
+            }
+        } else {
+            val now = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+            val message = KMMessage(System.currentTimeMillis(), text.trim(), true, now, replyToId = replyToId, replyPreview = target.messages.firstOrNull { it.id == replyToId }?.text?.take(90) ?: "")
+            persist(chats.map { if (it.id == target.id) it.copy(messages = it.messages + message) else it })
+            draft = ""; replyToId = null
+        }
     }
     fun sendMedia(uri: Uri, type: String) {
         val target = chats.firstOrNull { it.id == activeId } ?: return
@@ -243,6 +288,23 @@ private fun KayroMessRoot() {
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { sendMedia(it, "image") } }
     val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { sendMedia(it, "video") } }
     val gifPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { sendMedia(it, "gif") } }
+    val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) scope.launch {
+            try {
+                val source = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) } ?: throw IllegalStateException("Не удалось открыть изображение")
+                val scale = minOf(1f, 480f / maxOf(source.width, source.height))
+                val resized = if (scale < 1f) Bitmap.createScaledBitmap(source, (source.width * scale).toInt().coerceAtLeast(1), (source.height * scale).toInt().coerceAtLeast(1), true) else source
+                val output = ByteArrayOutputStream()
+                resized.compress(Bitmap.CompressFormat.JPEG, 68, output)
+                val encoded = "data:image/jpeg;base64," + Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
+                if (encoded.length > 340000) throw IllegalStateException("Выбери изображение меньшего размера")
+                KayroApi.updateProfile(authToken, profileName, prefs.getString("surname", "") ?: "", profileUsername, encoded)
+                profileAvatar = encoded
+                prefs.edit().putString("avatar", encoded).apply()
+                Toast.makeText(context, "Аватар сохранён", Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) { Toast.makeText(context, e.message ?: "Не удалось сохранить аватар", Toast.LENGTH_LONG).show() }
+        }
+    }
 
     MaterialTheme(colorScheme = if (darkPalette) darkColorScheme(primary = Accent, background = Page, surface = SurfaceWhite, onSurface = Ink, onBackground = Ink) else lightColorScheme(primary = Accent, onPrimary = Color.White, background = Page, surface = SurfaceWhite, onSurface = Ink, onBackground = Ink, outline = Line, secondary = Muted)) {
         Surface(Modifier.fillMaxSize(), color = Page) {
@@ -292,7 +354,7 @@ private fun KayroMessRoot() {
                                     onHideLastSeen = { hideLastSeen = it; prefs.edit().putBoolean("hide_last_seen", it).apply() }
                                 )
                             } else when (page) {
-                                "Профиль" -> ProfilePage(profileName, profileUsername, profileBio, userId, isAdmin, serverConnected, onCopyId = { clipboard.setText(AnnotatedString(userId)) }, onEdit = { profileEdit = true }, onPublishNews = { adminNewsOpen = true }, onOptionClick = { settingsPage = it })
+                                "Профиль" -> ProfilePage(profileName, profileUsername, profileBio, profileAvatar, userId, isAdmin, serverConnected, onCopyId = { clipboard.setText(AnnotatedString(userId)) }, onEdit = { profileEdit = true }, onAvatarClick = { avatarPicker.launch("image/*") }, onPublishNews = { adminNewsOpen = true }, onOptionClick = { settingsPage = it })
                                 "Контакты" -> ContactsPage(chats.filter { it.kind == "Личный чат" }, onOpen = { activeId = it.id }, onAdd = { addContactOpen = true })
                                 "Каналы" -> MainListPage("Каналы", chats.filter { it.kind == "Канал" || it.kind == "Группа" }, { activeId = it.id }, { createOpen = true }, showSearch = false)
                                 else -> MainListPage("KayroMess", chats.filter { it.title.contains(search, true) || it.subtitle.contains(search, true) }, { activeId = it.id }, { createOpen = true }, search, { search = it }, showSearch = true, statusLine = if (serverConnected) "Сейчас онлайн: $onlineCount" else "Подключаемся к серверу…")
@@ -318,7 +380,7 @@ private fun KayroMessRoot() {
                     activeId = existing.id
                 } else {
                     val displayName = listOf(user.optString("name"), user.optString("surname")).filter { it.isNotBlank() }.joinToString(" ").ifBlank { "Пользователь" }
-                    val contact = KMChat(System.currentTimeMillis(), displayName, "Личный чат", "ID: " + foundId + " · @" + user.optString("username"))
+                    val contact = KMChat(System.currentTimeMillis(), displayName, "Личный чат", "ID: " + foundId + " · @" + user.optString("username"), avatar = user.optString("avatar"))
                     persist(listOf(contact) + chats)
                     activeId = contact.id
                 }
@@ -389,6 +451,10 @@ private fun KayroMessRoot() {
         profileName = n; profileUsername = u.removePrefix("@"); profileBio = b
         prefs.edit().putString("name", n).putString("username", profileUsername).putString("bio", b).apply()
         profileEdit = false
+        scope.launch {
+            try { KayroApi.updateProfile(authToken, n, prefs.getString("surname", "") ?: "", profileUsername, profileAvatar); Toast.makeText(context, "Профиль обновлён", Toast.LENGTH_SHORT).show() }
+            catch (e: Exception) { Toast.makeText(context, e.message ?: "Не удалось обновить профиль на сервере", Toast.LENGTH_LONG).show() }
+        }
     }
 
     if (stickerPanel) StickerPickerSheet(onDismiss = { stickerPanel = false }, onPick = { sticker ->
@@ -434,8 +500,10 @@ private fun MainListPage(title: String, items: List<KMChat>, onOpen: (KMChat) ->
 
 @Composable
 private fun ChatRow(chat: KMChat, onClick: () -> Unit) {
+    val avatarBitmap = remember(chat.avatar) { decodeAvatar(chat.avatar) }
     Row(Modifier.fillMaxWidth().clickable { onClick() }.background(SurfaceWhite).padding(horizontal = 18.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(51.dp).clip(CircleShape).background(PaleAccent), Alignment.Center) { Text(chat.title.take(1).uppercase(), color = Accent, fontWeight = FontWeight.Bold, fontSize = 19.sp) }
+        if (avatarBitmap != null) Image(avatarBitmap, contentDescription = "Аватар", modifier = Modifier.size(51.dp).clip(CircleShape), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+        else Box(Modifier.size(51.dp).clip(CircleShape).background(PaleAccent), Alignment.Center) { Text(chat.title.take(1).uppercase(), color = Accent, fontWeight = FontWeight.Bold, fontSize = 19.sp) }
         Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f)) { Text(chat.title, color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis); Text(chat.messages.lastOrNull()?.let { if (it.mediaType.isNotBlank()) "Вложение" else it.text } ?: chat.subtitle.ifBlank { chat.kind }, color = Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         chat.messages.lastOrNull()?.let { Text(it.time, color = Muted, fontSize = 11.sp) }
@@ -461,12 +529,17 @@ private fun ContactsPage(contacts: List<KMChat>, onOpen: (KMChat) -> Unit, onAdd
 }
 
 @Composable
-private fun ProfilePage(name: String, username: String, bio: String, userId: String, isAdmin: Boolean, serverConnected: Boolean, onCopyId: () -> Unit, onEdit: () -> Unit, onPublishNews: () -> Unit, onOptionClick: (String) -> Unit) {
+private fun ProfilePage(name: String, username: String, bio: String, avatar: String, userId: String, isAdmin: Boolean, serverConnected: Boolean, onCopyId: () -> Unit, onEdit: () -> Unit, onAvatarClick: () -> Unit, onPublishNews: () -> Unit, onOptionClick: (String) -> Unit) {
+    val avatarBitmap = remember(avatar) { decodeAvatar(avatar) }
     Column(Modifier.fillMaxSize().background(Page).verticalScroll(rememberScrollState())) {
         Text("Профиль", Modifier.padding(start = 20.dp, top = 22.dp, bottom = 18.dp), fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Ink)
         Column(Modifier.fillMaxWidth().background(SurfaceWhite).padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.size(82.dp).clip(CircleShape).background(PaleAccent), Alignment.Center) { Text(name.take(1).uppercase(), fontSize = 30.sp, color = Accent, fontWeight = FontWeight.Bold) }
-            Spacer(Modifier.height(12.dp)); Text(name, fontSize = 19.sp, color = Ink, fontWeight = FontWeight.Bold); Text("@$username", color = Accent, fontSize = 13.sp)
+            Box(Modifier.size(82.dp).clip(CircleShape).background(PaleAccent).clickable { onAvatarClick() }, Alignment.Center) {
+                if (avatarBitmap != null) Image(avatarBitmap, contentDescription = "Аватар профиля", modifier = Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                else Text(name.take(1).uppercase(), fontSize = 30.sp, color = Accent, fontWeight = FontWeight.Bold)
+            }
+            TextButton(onClick = onAvatarClick) { Text("Изменить аватар") }
+            Spacer(Modifier.height(4.dp)); Text(name, fontSize = 19.sp, color = Ink, fontWeight = FontWeight.Bold); Text("@$username", color = Accent, fontSize = 13.sp)
             if (bio.isNotBlank()) Text(bio, color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 7.dp))
             Spacer(Modifier.height(14.dp))
             Surface(color = Page, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
@@ -852,10 +925,18 @@ private fun SpriteOrText(name: String, fallback: String, size: Int, tint: Color 
     }
 }
 
+private fun decodeAvatar(value: String): androidx.compose.ui.graphics.ImageBitmap? {
+    if (value.isBlank() || !value.contains("base64,")) return null
+    return try {
+        val bytes = Base64.decode(value.substringAfter("base64,"), Base64.DEFAULT)
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+    } catch (_: Exception) { null }
+}
+
 private fun saveChats(prefs: android.content.SharedPreferences, chats: List<KMChat>) {
     val array = JSONArray()
     chats.forEach { chat ->
-        val obj = JSONObject().put("id", chat.id).put("title", chat.title).put("kind", chat.kind).put("subtitle", chat.subtitle)
+        val obj = JSONObject().put("id", chat.id).put("title", chat.title).put("kind", chat.kind).put("subtitle", chat.subtitle).put("avatar", chat.avatar)
         val messages = JSONArray()
         chat.messages.forEach { m -> messages.put(JSONObject().put("id", m.id).put("text", m.text).put("mine", m.mine).put("time", m.time).put("reaction", m.reaction).put("reply", m.reply).put("edited", m.edited).put("replyToId", m.replyToId ?: JSONObject.NULL).put("forwardedFrom", m.forwardedFrom).put("mediaUri", m.mediaUri).put("mediaType", m.mediaType).put("replyPreview", m.replyPreview)) }
         obj.put("messages", messages); array.put(obj)
@@ -874,7 +955,7 @@ private fun loadChats(prefs: android.content.SharedPreferences): List<KMChat> {
                 val m = messagesJson.getJSONObject(j); val replyId = if (m.isNull("replyToId")) null else m.optLong("replyToId")
                 KMMessage(m.optLong("id"), m.optString("text"), m.optBoolean("mine"), m.optString("time"), m.optString("reaction"), m.optString("reply"), m.optBoolean("edited"), replyId, m.optString("forwardedFrom"), m.optString("mediaUri"), m.optString("mediaType"), m.optString("replyPreview"))
             }
-            KMChat(o.optLong("id"), o.optString("title"), o.optString("kind"), o.optString("subtitle"), messages)
+            KMChat(o.optLong("id"), o.optString("title"), o.optString("kind"), o.optString("subtitle"), messages, o.optString("avatar"))
         }
     } catch (_: Exception) { listOf(KMChat(1, "Служба KayroMess", "Канал", "Официальные новости и помощь")) }
 }
