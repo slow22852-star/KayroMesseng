@@ -39,6 +39,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.ClickableText
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -58,6 +59,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -183,6 +187,12 @@ private fun KayroMessRoot() {
     var badgeDeveloper by remember { mutableStateOf(false) }
     var badgePartner by remember { mutableStateOf(false) }
     var deletingMessageId by remember { mutableStateOf<Long?>(null) }
+    var peerOnline by remember { mutableStateOf(false) }
+    var peerLastSeen by remember { mutableLongStateOf(0L) }
+    var openedUser by remember { mutableStateOf<JSONObject?>(null) }
+    var openedUserOnline by remember { mutableStateOf(false) }
+    var openedUserLastSeen by remember { mutableLongStateOf(0L) }
+    var showUserProfile by rememberSaveable { mutableStateOf(false) }
     var draft by rememberSaveable { mutableStateOf("") }
     var replyToId by rememberSaveable { mutableStateOf<Long?>(null) }
     var settingsPage by rememberSaveable { mutableStateOf("") }
@@ -274,6 +284,7 @@ private fun KayroMessRoot() {
         val selected = chats.firstOrNull { it.id == activeId }
         val peerId = selected?.let { Regex("ID:\\s*(KM-[A-Z0-9]{8})").find(it.subtitle)?.groupValues?.get(1) }
         if (selected?.kind == "Личный чат" && peerId != null) {
+            var presenceCounter = 0
             while (true) {
                 try {
                     val response = KayroApi.messages(authToken, peerId)
@@ -292,6 +303,11 @@ private fun KayroMessRoot() {
                         val merged = (current.messages.filterNot { old -> incoming.any { it.id == old.id } } + incoming).sortedBy { it.id }
                         if (merged != current.messages) persist(chats.map { if (it.id == selected.id) it.copy(messages = merged) else it })
                         KayroApi.markRead(authToken, peerId)
+                    }
+                    if (presenceCounter++ % 10 == 0) {
+                        val presence = KayroApi.userPresence(authToken, peerId)
+                        peerOnline = presence.optBoolean("online")
+                        peerLastSeen = presence.optLong("last_seen")
                     }
                 } catch (_: Exception) { }
                 delay(1000)
@@ -361,8 +377,10 @@ private fun KayroMessRoot() {
     MaterialTheme(colorScheme = if (darkPalette) darkColorScheme(primary = Accent, background = Page, surface = SurfaceWhite, onSurface = Ink, onBackground = Ink) else lightColorScheme(primary = Accent, onPrimary = Color.White, background = Page, surface = SurfaceWhite, onSurface = Ink, onBackground = Ink, outline = Line, secondary = Muted)) {
         Surface(Modifier.fillMaxSize(), color = Page) {
             if (active != null) {
-                ChatPage(
-                    chat = active, draft = draft, replyToId = replyToId, deletingMessageId = deletingMessageId,
+                if (showUserProfile && openedUser != null) {
+                    UserProfilePage(openedUser!!, openedUserOnline, openedUserLastSeen) { showUserProfile = false }
+                } else ChatPage(
+                    chat = active, draft = draft, replyToId = replyToId, deletingMessageId = deletingMessageId, peerOnline = peerOnline,
                     onDraft = { draft = it }, onBack = { activeId = null; replyToId = null },
                     onSend = { sendMessage(draft) }, onMessageTap = { selectedMessage = active.id to it },
                     onCancelReply = { replyToId = null },
@@ -377,7 +395,33 @@ private fun KayroMessRoot() {
                         replyToId = null
                         stickerPanel = false
                     },
-                    onTitleTap = { settingsPage = "Информация о чате" }
+                    onTitleTap = {
+                        val peerId = Regex("ID:\\s*(KM-[A-Z0-9]{8})").find(active.subtitle)?.groupValues?.get(1)
+                        if (peerId != null) scope.launch {
+                            try {
+                                val user = KayroApi.lookupUser(authToken, peerId).optJSONObject("user") ?: JSONObject()
+                                val presence = KayroApi.userPresence(authToken, peerId)
+                                openedUser = user
+                                openedUserOnline = presence.optBoolean("online")
+                                openedUserLastSeen = presence.optLong("last_seen")
+                                showUserProfile = true
+                            } catch (e: Exception) { Toast.makeText(context, e.message ?: "Не удалось открыть профиль", Toast.LENGTH_SHORT).show() }
+                        }
+                    },
+                    onUsernameClick = { username ->
+                        scope.launch {
+                            try {
+                                val items = KayroApi.searchUsers(authToken, username).optJSONArray("items") ?: JSONArray()
+                                val user = (0 until items.length()).map { items.getJSONObject(it) }.firstOrNull { it.optString("username").equals(username, true) }
+                                    ?: throw IllegalStateException("Пользователь @$username не найден")
+                                val presence = KayroApi.userPresence(authToken, user.optString("id"))
+                                openedUser = user
+                                openedUserOnline = presence.optBoolean("online")
+                                openedUserLastSeen = presence.optLong("last_seen")
+                                showUserProfile = true
+                            } catch (e: Exception) { Toast.makeText(context, e.message ?: "Не удалось открыть профиль", Toast.LENGTH_SHORT).show() }
+                        }
+                    }
                 )
             } else {
                 Column(Modifier.fillMaxSize()) {
@@ -741,7 +785,7 @@ private fun SettingChoice(title: String, selected: Boolean, onClick: () -> Unit)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ChatPage(chat: KMChat, draft: String, replyToId: Long?, deletingMessageId: Long?, onDraft: (String) -> Unit, onBack: () -> Unit, onSend: () -> Unit, onMessageTap: (KMMessage) -> Unit, onCancelReply: () -> Unit, onReplyJump: (Long) -> Unit, onPickImage: () -> Unit, onPickVideo: () -> Unit, onPickGif: () -> Unit, onOpenStickers: () -> Unit, onSendSticker: (String) -> Unit, onTitleTap: () -> Unit) {
+private fun ChatPage(chat: KMChat, draft: String, replyToId: Long?, deletingMessageId: Long?, peerOnline: Boolean, onDraft: (String) -> Unit, onBack: () -> Unit, onSend: () -> Unit, onMessageTap: (KMMessage) -> Unit, onCancelReply: () -> Unit, onReplyJump: (Long) -> Unit, onPickImage: () -> Unit, onPickVideo: () -> Unit, onPickGif: () -> Unit, onOpenStickers: () -> Unit, onSendSticker: (String) -> Unit, onTitleTap: () -> Unit, onUsernameClick: (String) -> Unit) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var showAttach by remember { mutableStateOf(false) }
@@ -765,7 +809,7 @@ private fun ChatPage(chat: KMChat, draft: String, replyToId: Long?, deletingMess
                     enter = fadeIn(tween(170)) + androidx.compose.animation.scaleIn(tween(170), initialScale = 0.96f),
                     exit = fadeOut(tween(150)) + androidx.compose.animation.scaleOut(tween(150), targetScale = 0.96f)
                 ) {
-                MessageBubble(message, highlighted = highlightedId == message.id, onTap = { onMessageTap(message) }, onReplyTap = {
+                MessageBubble(message, highlighted = highlightedId == message.id, onTap = { onMessageTap(message) }, onUsernameClick = onUsernameClick, onReplyTap = {
                     val index = chat.messages.indexOfFirst { it.id == message.replyToId }
                     if (index >= 0) scope.launch { listState.animateScrollToItem(index); highlightedId = message.replyToId; delay(900); highlightedId = null }
                 })
@@ -794,7 +838,7 @@ private fun ChatPage(chat: KMChat, draft: String, replyToId: Long?, deletingMess
 }
 
 @Composable
-private fun MessageBubble(message: KMMessage, highlighted: Boolean, onTap: () -> Unit, onReplyTap: () -> Unit) {
+private fun MessageBubble(message: KMMessage, highlighted: Boolean, onTap: () -> Unit, onUsernameClick: (String) -> Unit, onReplyTap: () -> Unit) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (message.mine) Alignment.End else Alignment.Start) {
         Column(Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(topStart = 17.dp, topEnd = 17.dp, bottomStart = if (message.mine) 17.dp else 5.dp, bottomEnd = if (message.mine) 5.dp else 17.dp)).background(if (highlighted) Color(0xFFFFE8A3) else if (message.mine) PaleAccent else SurfaceWhite).clickable { onTap() }.padding(horizontal = 13.dp, vertical = 9.dp)) {
             if (message.forwardedFrom.isNotBlank()) Text("Переслано из ${message.forwardedFrom}", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
