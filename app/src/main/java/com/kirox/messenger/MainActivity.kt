@@ -894,14 +894,14 @@ private fun SettingChoice(title: String, selected: Boolean, onClick: () -> Unit)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ChatPage(chat: KMChat, draft: String, replyToId: Long?, deletingMessageId: Long?, peerOnline: Boolean, onDraft: (String) -> Unit, onBack: () -> Unit, onSend: () -> Unit, onMessageTap: (KMMessage) -> Unit, onCancelReply: () -> Unit, onReplyJump: (Long) -> Unit, onPickImage: () -> Unit, onPickVideo: () -> Unit, onPickGif: () -> Unit, onOpenStickers: () -> Unit, onSendSticker: (String) -> Unit, onTitleTap: () -> Unit, onUsernameClick: (String) -> Unit) {
+private fun ChatPage(chat: KMChat, draft: String, replyToId: Long?, deletingMessageId: Long?, peerOnline: Boolean, peerTyping: Boolean, onDraft: (String) -> Unit, onBack: () -> Unit, onSend: () -> Unit, onMessageTap: (KMMessage) -> Unit, onQuickReact: (KMMessage) -> Unit, onSwipeReply: (KMMessage) -> Unit, onCancelReply: () -> Unit, onReplyJump: (Long) -> Unit, onPickImage: () -> Unit, onPickVideo: () -> Unit, onPickGif: () -> Unit, onOpenStickers: () -> Unit, onSendSticker: (String) -> Unit, onCallTap: () -> Unit, onTitleTap: () -> Unit, onUsernameClick: (String) -> Unit) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var showAttach by remember { mutableStateOf(false) }
     var highlightedId by remember { mutableStateOf<Long?>(null) }
     val replyMessage = chat.messages.firstOrNull { it.id == replyToId }
     LaunchedEffect(chat.messages.size) { if (chat.messages.isNotEmpty()) listState.animateScrollToItem(chat.messages.lastIndex) }
-    Column(Modifier.fillMaxSize().background(Page)) {
+    Column(Modifier.fillMaxSize().background(Page).imePadding()) {
         Row(Modifier.fillMaxWidth().background(SurfaceWhite).padding(horizontal = 12.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("‹", Modifier.clickable { onBack() }.padding(horizontal = 9.dp), fontSize = 31.sp, color = Ink)
             val chatAvatar = remember(chat.avatar) { decodeAvatar(chat.avatar) }
@@ -911,17 +911,21 @@ private fun ChatPage(chat: KMChat, draft: String, replyToId: Long?, deletingMess
                 if (peerOnline) Box(Modifier.align(Alignment.BottomEnd).size(11.dp).clip(CircleShape).background(Color(0xFF25B66A)).border(1.5.dp, SurfaceWhite, CircleShape))
             }
             Column(Modifier.weight(1f).clickable { onTitleTap() }.padding(start = 10.dp)) { Text(chat.title, fontWeight = FontWeight.SemiBold, color = Ink, fontSize = 16.sp); Text(chat.subtitle.substringAfter("·", chat.kind).trim(), color = Muted, fontSize = 11.sp) }
+            Text("☎", Modifier.clickable { onCallTap() }.padding(horizontal = 8.dp), color = Accent, fontSize = 21.sp)
             SpriteOrText("more_options", "···", 22)
+        }
+        AnimatedVisibility(peerTyping, enter = fadeIn(tween(160)), exit = fadeOut(tween(160))) {
+            Text(localized("печатает…"), color = Accent, fontSize = 11.sp, modifier = Modifier.padding(start = 68.dp, top = 3.dp, bottom = 2.dp))
         }
         LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (chat.messages.isEmpty()) item { Box(Modifier.fillMaxWidth().padding(top = 150.dp), Alignment.Center) { Text("Начните общение", color = Muted, fontSize = 14.sp) } }
             items(chat.messages, key = { it.id }) { message ->
                 AnimatedVisibility(
                     visible = deletingMessageId != message.id,
-                    enter = fadeIn(tween(170)) + androidx.compose.animation.scaleIn(tween(170), initialScale = 0.96f),
+                    enter = fadeIn(tween(190)) + slideInHorizontally(tween(190)) { if (message.mine) it / 4 else -it / 4 } + androidx.compose.animation.scaleIn(tween(170), initialScale = 0.96f),
                     exit = fadeOut(tween(150)) + androidx.compose.animation.scaleOut(tween(150), targetScale = 0.96f)
                 ) {
-                MessageBubble(message, highlighted = highlightedId == message.id, onTap = { onMessageTap(message) }, onUsernameClick = onUsernameClick, onReplyTap = {
+                MessageBubble(message, highlighted = highlightedId == message.id, onTap = { onMessageTap(message) }, onDoubleTap = { onQuickReact(message) }, onSwipeReply = { onSwipeReply(message) }, onUsernameClick = onUsernameClick, onReplyTap = {
                     val index = chat.messages.indexOfFirst { it.id == message.replyToId }
                     if (index >= 0) scope.launch { listState.animateScrollToItem(index); highlightedId = message.replyToId; delay(900); highlightedId = null }
                 })
@@ -950,9 +954,19 @@ private fun ChatPage(chat: KMChat, draft: String, replyToId: Long?, deletingMess
 }
 
 @Composable
-private fun MessageBubble(message: KMMessage, highlighted: Boolean, onTap: () -> Unit, onUsernameClick: (String) -> Unit, onReplyTap: () -> Unit) {
+private fun MessageBubble(message: KMMessage, highlighted: Boolean, onTap: () -> Unit, onDoubleTap: () -> Unit, onSwipeReply: () -> Unit, onUsernameClick: (String) -> Unit, onReplyTap: () -> Unit) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (message.mine) Alignment.End else Alignment.Start) {
-        Column(Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(topStart = 17.dp, topEnd = 17.dp, bottomStart = if (message.mine) 17.dp else 5.dp, bottomEnd = if (message.mine) 5.dp else 17.dp)).background(if (highlighted) Color(0xFFFFE8A3) else if (message.mine) PaleAccent else SurfaceWhite).clickable { onTap() }.padding(horizontal = 13.dp, vertical = 9.dp)) {
+        Column(
+            Modifier.widthIn(max = 300.dp)
+                .clip(RoundedCornerShape(topStart = 17.dp, topEnd = 17.dp, bottomStart = if (message.mine) 17.dp else 5.dp, bottomEnd = if (message.mine) 5.dp else 17.dp))
+                .background(if (highlighted) Color(0xFFFFE8A3) else if (message.mine) PaleAccent else SurfaceWhite)
+                .pointerInput(message.id) { detectTapGestures(onTap = { onTap() }, onDoubleTap = { onDoubleTap() }) }
+                .pointerInput(message.id) {
+                    var drag = 0f
+                    detectHorizontalDragGestures(onHorizontalDrag = { _, amount -> drag += amount }, onDragEnd = { if (drag < -55f) onSwipeReply(); drag = 0f }, onDragCancel = { drag = 0f })
+                }
+                .padding(horizontal = 13.dp, vertical = 9.dp)
+        ) {
             if (message.forwardedFrom.isNotBlank()) Text("Переслано из ${message.forwardedFrom}", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
             if (message.replyToId != null) {
                 val preview = "Ответ на сообщение"
@@ -967,6 +981,7 @@ private fun MessageBubble(message: KMMessage, highlighted: Boolean, onTap: () ->
                 "video" -> MediaVideo(message.mediaUri)
                 "sticker" -> Box(Modifier.fillMaxWidth().padding(vertical = 10.dp), Alignment.Center) { Text(message.text, color = Accent, fontSize = 26.sp, fontWeight = FontWeight.Bold) }
             }
+            if (message.caption.isNotBlank()) Text(message.caption, color = Ink, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp))
             if (message.text.isNotBlank() && message.mediaType != "sticker") {
                 val richText = buildAnnotatedString {
                     val regex = Regex("@([A-Za-z0-9_]{4,20})")
@@ -986,7 +1001,7 @@ private fun MessageBubble(message: KMMessage, highlighted: Boolean, onTap: () ->
                     onClick = { offset -> richText.getStringAnnotations("username", offset, offset).firstOrNull()?.let { onUsernameClick(it.item) } }
                 )
             }
-            Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) { if (message.edited) Text("изм. ", color = Muted, fontSize = 9.sp); Text(message.time, color = Muted, fontSize = 10.sp); if (message.mine) Text(if (message.read) "  ✓✓" else "  ✓", color = if (message.read) Accent else Muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+            Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) { if (message.edited) Text("изм. ", color = Muted, fontSize = 9.sp); Text(message.time, color = Muted, fontSize = 10.sp); if (message.mine) Text(if (message.read) "  ✓✓" else "  ✓", color = if (message.read) Color(0xFF20A86B) else Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
         }
         if (message.reaction.isNotBlank()) Text(message.reaction, Modifier.padding(horizontal = 8.dp).offset(y = (-3).dp), fontSize = 14.sp)
     }
