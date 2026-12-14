@@ -158,11 +158,14 @@ def send_code(email: str, code: str) -> None:
     )
     try:
         with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=20) as smtp:
+            smtp.ehlo()
             smtp.starttls()
+            smtp.ehlo()
             smtp.login(SMTP_USER, SMTP_PASS)
             smtp.send_message(message)
-    except Exception:
-        raise HTTPException(status_code=502, detail="Не удалось отправить письмо. Проверьте настройки почты.")
+    except Exception as exc:
+        print("KayroMess SMTP delivery error:", type(exc).__name__)
+        raise HTTPException(status_code=502, detail="Почтовый сервер не принял письмо. Проверьте SMTP и журнал сервера.")
 
 
 def current_user(authorization: str | None = Header(default=None)) -> sqlite3.Row:
@@ -257,7 +260,12 @@ def request_code(data: RequestCode, request: Request):
             "ON CONFLICT(email) DO UPDATE SET code_hash=excluded.code_hash, expires_at=excluded.expires_at, sent_at=excluded.sent_at, attempts=0",
             (email, code_digest(email, code), now + CODE_TTL, now),
         )
-    send_code(email, code)
+    try:
+        send_code(email, code)
+    except HTTPException:
+        with db() as conn:
+            conn.execute("DELETE FROM email_codes WHERE email=? AND code_hash=?", (email, code_digest(email, code)))
+        raise
     return {"ok": True, "message": "Код отправлен на почту", "expires_in": CODE_TTL}
 
 
