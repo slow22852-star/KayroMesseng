@@ -514,16 +514,30 @@ private fun KayroMessRoot() {
                                 SettingsPage(
                                     title = page.removePrefix("settings:"),
                                     dark = darkPalette, securityLock = securityLock, notifications = notifications,
-                                    hidePhone = hidePhone, hideLastSeen = hideLastSeen,
+                                    hidePhone = hidePhone, hideLastSeen = hideLastSeen, language = appLanguage,
                                     onBack = { settingsPage = "" },
                                     onDark = { darkPalette = it; prefs.edit().putBoolean("dark_theme", it).apply() },
                                     onSecurity = { securityLock = it; prefs.edit().putBoolean("security_lock", it).apply() },
                                     onNotifications = { notifications = it; prefs.edit().putBoolean("notifications", it).apply() },
                                     onHidePhone = { hidePhone = it; prefs.edit().putBoolean("hide_phone", it).apply() },
-                                    onHideLastSeen = { hideLastSeen = it; prefs.edit().putBoolean("hide_last_seen", it).apply() }
+                                    onHideLastSeen = { hideLastSeen = it; prefs.edit().putBoolean("hide_last_seen", it).apply() },
+                                    onLanguage = { appLanguage = it; prefs.edit().putString("language", it).apply() }
                                 )
                             } else when (page) {
-                                "Профиль" -> ProfilePage(profileName, profileUsername, profileBio, profileAvatar, userId, isAdmin, serverConnected, developerBadge, partnerBadge, onCopyId = { clipboard.setText(AnnotatedString(userId)) }, onEdit = { profileEdit = true }, onAvatarClick = { avatarPicker.launch("image/*") }, onPublishNews = { adminNewsOpen = true }, onManageBadges = { badgeManagerOpen = true }, onOptionClick = { settingsPage = it })
+                                "Профиль" -> ProfilePage(
+                                    profileName, profileUsername, profileBio, profileAvatar, userId, isAdmin, serverConnected,
+                                    developerBadge, partnerBadge, internalNumber, hasSubscription, appLanguage,
+                                    onCopyId = { clipboard.setText(AnnotatedString(userId)) },
+                                    onEdit = { profileEdit = true },
+                                    onAvatarClick = { avatarPicker.launch("image/*") },
+                                    onShowNumber = { numberDialog = true },
+                                    onPublishNews = { adminNewsOpen = true },
+                                    onManageBadges = {
+                                        if (isAdmin) badgeManagerOpen = true
+                                        else Toast.makeText(context, "Сервер пока не распознал этот аккаунт как владельца. Проверь ADMIN_EMAIL в Wispbyte.", Toast.LENGTH_LONG).show()
+                                    },
+                                    onOptionClick = { settingsPage = it }
+                                )
                                 "Контакты" -> ContactsPage(chats.filter { it.kind == "Личный чат" }, onOpen = { activeId = it.id }, onAdd = { addContactOpen = true })
                                 "Каналы" -> MainListPage("Каналы", chats.filter { it.kind == "Канал" || it.kind == "Группа" }, { activeId = it.id }, { createOpen = true }, showSearch = false)
                                 else -> MainListPage("KayroMess", chats.filter { it.title.contains(search, true) || it.subtitle.contains(search, true) }, { activeId = it.id }, { createOpen = true }, search, { search = it }, showSearch = true, statusLine = if (serverConnected) "Сейчас онлайн: $onlineCount" else "Подключаемся к серверу…")
@@ -739,7 +753,7 @@ private fun ContactsPage(contacts: List<KMChat>, onOpen: (KMChat) -> Unit, onAdd
 }
 
 @Composable
-private fun ProfilePage(name: String, username: String, bio: String, avatar: String, userId: String, isAdmin: Boolean, serverConnected: Boolean, developerBadge: Boolean, partnerBadge: Boolean, onCopyId: () -> Unit, onEdit: () -> Unit, onAvatarClick: () -> Unit, onPublishNews: () -> Unit, onManageBadges: () -> Unit, onOptionClick: (String) -> Unit) {
+private fun ProfilePage(name: String, username: String, bio: String, avatar: String, userId: String, isAdmin: Boolean, serverConnected: Boolean, developerBadge: Boolean, partnerBadge: Boolean, internalNumber: String, hasSubscription: Boolean, language: String, onCopyId: () -> Unit, onEdit: () -> Unit, onAvatarClick: () -> Unit, onShowNumber: () -> Unit, onPublishNews: () -> Unit, onManageBadges: () -> Unit, onOptionClick: (String) -> Unit) {
     val avatarBitmap = remember(avatar) { decodeAvatar(avatar) }
     Column(Modifier.fillMaxSize().background(Page).verticalScroll(rememberScrollState())) {
         Text("Профиль", Modifier.padding(start = 20.dp, top = 22.dp, bottom = 18.dp), fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Ink)
@@ -765,8 +779,30 @@ private fun ProfilePage(name: String, username: String, bio: String, avatar: Str
                 }
             }
             Text(if (serverConnected) "Твой ID доступен для поиска и добавления контактов." else "Поиск пользователей станет доступен после подключения сервера.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 9.dp))
+            Spacer(Modifier.height(10.dp))
+            Surface(color = Page, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().clickable { onShowNumber() }) {
+                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Внутренний номер KayroMess", color = Muted, fontSize = 11.sp)
+                        Text(if (internalNumber.isBlank()) "Нажми «Получить номер»" else "•••••••••", color = Ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    }
+                    TextButton(onClick = onShowNumber) { Text(localized("Получить номер")) }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Surface(color = if (hasSubscription) Color(0xFFEAF7F0) else Page, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp)) {
+                    Text(if (hasSubscription) localized("Подписка активна") else "KayroMess Plus", color = if (hasSubscription) Color(0xFF168451) else Ink, fontWeight = FontWeight.Bold)
+                    Text(if (hasSubscription) "Доступны дополнительные возможности профиля." else "Подписку выдаёт разработчик. Владельцу она доступна автоматически.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+                }
+            }
             Spacer(Modifier.height(16.dp)); OutlinedButton(onClick = onEdit, shape = RoundedCornerShape(12.dp)) { SpriteOrText("edit_profile", "✎", 17); Spacer(Modifier.width(7.dp)); Text("Изменить профиль") }
-            if (isAdmin) { Spacer(Modifier.height(10.dp)); Button(onClick = onPublishNews, shape = RoundedCornerShape(12.dp)) { Text("Опубликовать новость") }; Spacer(Modifier.height(8.dp)); OutlinedButton(onClick = onManageBadges, shape = RoundedCornerShape(12.dp)) { Text("Выдать галочку / партнёрский знак") } }
+            Spacer(Modifier.height(12.dp))
+            Button(onClick = onManageBadges, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) {
+                Text(if (isAdmin) "ПАНЕЛЬ РАЗРАБОТЧИКА" else "ПАНЕЛЬ АДМИНИСТРАТОРА")
+            }
+            Text(if (isAdmin) "Права владельца подтверждены сервером" else "Если ты владелец, проверь ADMIN_EMAIL в настройках Wispbyte.", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 5.dp))
+            if (isAdmin) { Spacer(Modifier.height(8.dp)); OutlinedButton(onClick = onPublishNews, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) { Text("Опубликовать новость") } }
         }
         Spacer(Modifier.height(12.dp))
         Column(Modifier.background(SurfaceWhite).fillMaxWidth().padding(horizontal = 18.dp)) {
@@ -774,7 +810,7 @@ private fun ProfilePage(name: String, username: String, bio: String, avatar: Str
             ProfileItem("notification_bell_filled", "Уведомления", "Настройки уведомлений") { onOptionClick("Уведомления") }
             ProfileItem("privacy_shield", "Конфиденциальность", "Видимость данных") { onOptionClick("Конфиденциальность") }
             ProfileItem("appearance_theme", "Оформление", "Тема приложения") { onOptionClick("Оформление") }
-            ProfileItem("language_globe", "Язык", "Русский") { onOptionClick("Язык") }
+            ProfileItem("language_globe", localized("Язык"), when (language) { "en" -> "English"; "uk" -> "Українська"; "be" -> "Беларуская"; else -> "Русский" }) { onOptionClick("Язык") }
             ProfileItem("gift", "Kayro Coins", "Внутренние подарки") { onOptionClick("Kayro Coins") }
             ProfileItem("about_info", "О приложении", "KayroMess") { onOptionClick("О приложении") }
         }
