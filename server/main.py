@@ -130,6 +130,9 @@ def init_db() -> None:
             "ALTER TABLE users ADD COLUMN developer_badge INTEGER NOT NULL DEFAULT 0",
             "ALTER TABLE users ADD COLUMN partner_badge INTEGER NOT NULL DEFAULT 0",
             "ALTER TABLE users ADD COLUMN bio TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE users ADD COLUMN is_banned INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE users ADD COLUMN ban_reason TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE users ADD COLUMN ban_at INTEGER NOT NULL DEFAULT 0",
         ):
             try:
                 conn.execute(statement)
