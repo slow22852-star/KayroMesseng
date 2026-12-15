@@ -483,6 +483,7 @@ private fun KayroMessRoot() {
                     onPickImage = { imagePicker.launch(arrayOf("image/*")) },
                     onPickVideo = { videoPicker.launch(arrayOf("video/*")) },
                     onPickGif = { gifPicker.launch(arrayOf("image/gif")) },
+                    onSendVoice = { uri -> sendMedia(uri, "audio") },
                     onOpenStickers = { stickerPanel = true },
                     onSendSticker = { sticker ->
                         val now = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
