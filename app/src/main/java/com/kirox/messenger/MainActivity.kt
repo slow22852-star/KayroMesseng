@@ -218,6 +218,7 @@ private fun KayroMessRoot() {
     var profileUsername by rememberSaveable { mutableStateOf(prefs.getString("username", "kirox") ?: "kirox") }
     var profileBio by rememberSaveable { mutableStateOf(prefs.getString("bio", "") ?: "") }
     var profileAvatar by rememberSaveable { mutableStateOf(prefs.getString("avatar", "") ?: "") }
+    var nicknamePhoto by rememberSaveable { mutableStateOf(prefs.getString("nickname_photo", "") ?: "") }
     var profileEdit by remember { mutableStateOf(false) }
     var developerBadge by remember { mutableStateOf(false) }
     var partnerBadge by remember { mutableStateOf(false) }
@@ -451,6 +452,23 @@ private fun KayroMessRoot() {
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { sendMedia(it, "image") } }
     val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { sendMedia(it, "video") } }
     val gifPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { sendMedia(it, "gif") } }
+    val nicknamePhotoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) scope.launch {
+            try {
+                val source = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) } ?: throw IllegalStateException("Не удалось открыть изображение")
+                val scale = minOf(1f, 256f / maxOf(source.width, source.height))
+                val resized = if (scale < 1f) Bitmap.createScaledBitmap(source, (source.width * scale).toInt().coerceAtLeast(1), (source.height * scale).toInt().coerceAtLeast(1), true) else source
+                val output = ByteArrayOutputStream()
+                resized.compress(Bitmap.CompressFormat.JPEG, 72, output)
+                val encoded = "data:image/jpeg;base64," + Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
+                if (encoded.length > 180000) throw IllegalStateException("Выбери изображение меньшего размера")
+                nicknamePhoto = encoded
+                prefs.edit().putString("nickname_photo", encoded).apply()
+                Toast.makeText(context, "Фото возле ника сохранено", Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) { Toast.makeText(context, e.message ?: "Не удалось сохранить фото", Toast.LENGTH_LONG).show() }
+        }
+    }
+
     val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) scope.launch {
             try {
@@ -564,13 +582,14 @@ private fun KayroMessRoot() {
                                 )
                             } else when (page) {
                                 "Профиль" -> ProfilePage(
-                                    profileName, profileUsername, profileBio, profileAvatar, userId, isAdmin, serverConnected,
+                                    profileName, profileUsername, profileBio, profileAvatar, nicknamePhoto, userId, isAdmin, serverConnected,
                                     developerBadge, partnerBadge, internalNumber, hasSubscription, appLanguage,
                     onAppeals = { scope.launch { try { appealItems = KayroApi.adminAppeals(authToken).optJSONArray("items") ?: JSONArray(); appealInboxOpen = true } catch (e: Exception) { Toast.makeText(context, e.message ?: "Не удалось загрузить апелляции", Toast.LENGTH_LONG).show() } } },
                                     onBadgeInfo = { badgeInfo = it },
                                     onCopyId = { clipboard.setText(AnnotatedString(userId)) },
                                     onEdit = { profileEdit = true },
                                     onAvatarClick = { avatarPicker.launch("image/*") },
+                                    onNicknamePhotoClick = { nicknamePhotoPicker.launch("image/*") },
                                     onShowNumber = { numberDialog = true },
                                     onPublishNews = { adminNewsOpen = true },
                                     onManageBadges = {
@@ -850,8 +869,9 @@ private fun ContactsPage(contacts: List<KMChat>, onOpen: (KMChat) -> Unit, onAdd
 }
 
 @Composable
-private fun ProfilePage(name: String, username: String, bio: String, avatar: String, userId: String, isAdmin: Boolean, serverConnected: Boolean, developerBadge: Boolean, partnerBadge: Boolean, internalNumber: String, hasSubscription: Boolean, language: String, onCopyId: () -> Unit, onEdit: () -> Unit, onAvatarClick: () -> Unit, onShowNumber: () -> Unit, onPublishNews: () -> Unit, onManageBadges: () -> Unit, onAppeals: () -> Unit, onBadgeInfo: (String) -> Unit, onOptionClick: (String) -> Unit) {
+private fun ProfilePage(name: String, username: String, bio: String, avatar: String, nicknamePhoto: String, userId: String, isAdmin: Boolean, serverConnected: Boolean, developerBadge: Boolean, partnerBadge: Boolean, internalNumber: String, hasSubscription: Boolean, language: String, onCopyId: () -> Unit, onEdit: () -> Unit, onAvatarClick: () -> Unit, onNicknamePhotoClick: () -> Unit, onShowNumber: () -> Unit, onPublishNews: () -> Unit, onManageBadges: () -> Unit, onAppeals: () -> Unit, onBadgeInfo: (String) -> Unit, onOptionClick: (String) -> Unit) {
     val avatarBitmap = remember(avatar) { decodeAvatar(avatar) }
+    val nicknamePhotoBitmap = remember(nicknamePhoto) { decodeAvatar(nicknamePhoto) }
     Column(Modifier.fillMaxSize().background(Page).verticalScroll(rememberScrollState())) {
         Text(localized("Профиль"), Modifier.padding(start = 20.dp, top = 22.dp, bottom = 18.dp), fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Ink)
         Column(
@@ -868,12 +888,14 @@ private fun ProfilePage(name: String, username: String, bio: String, avatar: Str
             TextButton(onClick = onAvatarClick) { Text(localized("Изменить аватар")) }
             Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (hasSubscription && avatarBitmap != null) Image(avatarBitmap, contentDescription = "Фото в нике Plus", modifier = Modifier.size(22.dp).clip(CircleShape), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                if (nicknamePhotoBitmap != null) Image(nicknamePhotoBitmap, contentDescription = "Фотография возле ника", modifier = Modifier.size(24.dp).clip(CircleShape).clickable { onNicknamePhotoClick() }, contentScale = androidx.compose.ui.layout.ContentScale.Crop)
                 Text(name, fontSize = 19.sp, color = Ink, fontWeight = FontWeight.Bold)
+                Box(Modifier.size(24.dp).clip(CircleShape).clickable { onNicknamePhotoClick() }.background(PaleAccent), Alignment.Center) { SpriteOrText("edit_profile", "+", 13, tint = Accent) }
                 if (hasSubscription) Text("✦ PLUS", color = Color(0xFFC9B7FF), fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFF57458B).copy(alpha = 0.35f)).padding(horizontal = 6.dp, vertical = 3.dp))
                 if (developerBadge) Box(Modifier.clickable { onBadgeInfo("Разработчик KayroMess. Значок подтверждает официальный статус разработчика проекта.") }) { BadgeMark("dev") }
                 if (partnerBadge) Box(Modifier.clickable { onBadgeInfo("Партнёр KayroMess. Значок подтверждает официальный статус партнёра проекта.") }) { BadgeMark("partner") }
             }
+            TextButton(onClick = onNicknamePhotoClick, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) { Text(if (nicknamePhotoBitmap == null) "Добавить фото возле ника" else "Изменить фото возле ника", fontSize = 11.sp) }
             Text("@$username", color = Accent, fontSize = 13.sp)
             if (bio.isNotBlank()) Text(bio, color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 7.dp))
             Spacer(Modifier.height(14.dp))
