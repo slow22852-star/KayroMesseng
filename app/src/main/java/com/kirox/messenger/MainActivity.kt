@@ -806,7 +806,7 @@ private fun ProfilePage(name: String, username: String, bio: String, avatar: Str
         Text(localized("Профиль"), Modifier.padding(start = 20.dp, top = 22.dp, bottom = 18.dp), fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Ink)
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
-                .background(Brush.linearGradient(if (darkPalette) listOf(Color(0xFF202C40), Color(0xFF182235), Color(0xFF26314B)) else listOf(Color(0xFFFFFFFF), Color(0xFFF7F8FF), Color(0xFFEFF2FF)))
+                .background(if (darkPalette) Color(0xFF202C40) else Color(0xFFF7F8FF))
                 .border(1.dp, if (darkPalette) Color(0xFF46516A) else Color(0xFFFFFFFF), RoundedCornerShape(28.dp))
                 .padding(22.dp),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -1178,7 +1178,7 @@ private fun ChatPage(chat: KMChat, draft: String, replyToId: Long?, deletingMess
     LaunchedEffect(chat.messages.size) { if (chat.messages.isNotEmpty()) listState.animateScrollToItem(chat.messages.lastIndex) }
     Column(Modifier.fillMaxSize().background(Page).imePadding()) {
         Row(Modifier.fillMaxWidth()
-            .background(Brush.verticalGradient(if (darkPalette) listOf(Color(0xFF202B3B), Color(0xFF182231)) else listOf(Color(0xF7FFFFFF), Color(0xFFEFF2FA)))
+            .background(if (darkPalette) Color(0xFF202B3B) else Color(0xFFF5F6FC))
             .border(width = 0.6.dp, color = Line.copy(alpha = 0.75f))
             .padding(horizontal = 12.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("‹", Modifier.clickable { onBack() }.padding(horizontal = 9.dp), fontSize = 31.sp, color = Ink)
@@ -1211,7 +1211,7 @@ private fun ChatPage(chat: KMChat, draft: String, replyToId: Long?, deletingMess
             }
         }
         Column(Modifier.fillMaxWidth()
-            .background(Brush.verticalGradient(if (darkPalette) listOf(Color(0xFF202B3B), Color(0xFF182231)) else listOf(Color(0xF7FFFFFF), Color(0xFFEFF2FA)))
+            .background(if (darkPalette) Color(0xFF202B3B) else Color(0xFFF5F6FC))
             .border(width = 0.6.dp, color = Line.copy(alpha = 0.75f))
             .padding(horizontal = 10.dp, vertical = 8.dp)) {
             AnimatedVisibility(replyMessage != null) {
