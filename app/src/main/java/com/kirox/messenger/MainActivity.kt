@@ -150,7 +150,7 @@ data class KMChat(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        darkPalette = getSharedPreferences("kayromess_v2", Context.MODE_PRIVATE).getBoolean("dark_theme", true)
+        darkPalette = true
         val bars = if (darkPalette) AndroidColor.rgb(17, 23, 34) else AndroidColor.rgb(247, 248, 250)
         window.statusBarColor = bars
         window.navigationBarColor = bars
@@ -857,10 +857,10 @@ private fun ProfilePage(name: String, username: String, bio: String, avatar: Str
                 }
             }
             Spacer(Modifier.height(10.dp))
-            Surface(color = if (hasSubscription) Color(0xFFEAF7F0) else Page, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+            Surface(color = if (hasSubscription) Color(0xFF263B49).copy(alpha = 0.72f) else Page, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth().border(1.dp, if (hasSubscription) Color(0xFF8A78D8).copy(alpha = 0.45f) else Line, RoundedCornerShape(18.dp))) {
                 Column(Modifier.padding(14.dp)) {
-                    Text(if (hasSubscription) localized("Подписка активна") else "KayroMess Plus", color = if (hasSubscription) Color(0xFF168451) else Ink, fontWeight = FontWeight.Bold)
-                    Text(if (hasSubscription) "Доступны дополнительные возможности профиля." else "Подписку выдаёт разработчик. Владельцу она доступна автоматически.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+                    Text(if (hasSubscription) "KAYROMESS PLUS  ·  АКТИВНА" else "KAYROMESS PLUS", color = if (hasSubscription) Color(0xFFC9B7FF) else Ink, fontWeight = FontWeight.Bold)
+                    Text(if (hasSubscription) "Расширенные возможности и оформление профиля включены." else "Открой дополнительные возможности своего профиля.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
                 }
             }
             Spacer(Modifier.height(16.dp)); OutlinedButton(onClick = onEdit, shape = RoundedCornerShape(12.dp)) { SpriteOrText("edit_profile", "✎", 17); Spacer(Modifier.width(7.dp)); Text("Изменить профиль") }
@@ -869,7 +869,7 @@ private fun ProfilePage(name: String, username: String, bio: String, avatar: Str
                 Text(localized(if (isAdmin) "Панель разработчика" else "Панель администратора").uppercase(Locale.ROOT))
             }
             Text(if (isAdmin) "Права владельца подтверждены сервером" else "Если ты владелец, проверь ADMIN_EMAIL в настройках Wispbyte.", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 5.dp))
-            if (isAdmin) { Spacer(Modifier.height(8.dp)); OutlinedButton(onClick = onPublishNews, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) { Text("Опубликовать новость") } }
+            if (isAdmin) { Spacer(Modifier.height(8.dp)); OutlinedButton(onClick = onPublishNews, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) { Text("Опубликовать новость") }; Spacer(Modifier.height(7.dp)); OutlinedButton(onClick = onAppeals, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) { Text("Центр апелляций") } }
         }
         Spacer(Modifier.height(12.dp))
         Column(Modifier.background(SurfaceWhite).fillMaxWidth().padding(horizontal = 18.dp)) {
