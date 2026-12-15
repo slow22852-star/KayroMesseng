@@ -64,6 +64,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
@@ -803,7 +804,13 @@ private fun ProfilePage(name: String, username: String, bio: String, avatar: Str
     val avatarBitmap = remember(avatar) { decodeAvatar(avatar) }
     Column(Modifier.fillMaxSize().background(Page).verticalScroll(rememberScrollState())) {
         Text(localized("Профиль"), Modifier.padding(start = 20.dp, top = 22.dp, bottom = 18.dp), fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Ink)
-        Column(Modifier.fillMaxWidth().background(SurfaceWhite).padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
+                .background(Brush.linearGradient(if (darkPalette) listOf(Color(0xFF202C40), Color(0xFF182235), Color(0xFF26314B)) else listOf(Color(0xFFFFFFFF), Color(0xFFF7F8FF), Color(0xFFEFF2FF)))
+                .border(1.dp, if (darkPalette) Color(0xFF46516A) else Color(0xFFFFFFFF), RoundedCornerShape(28.dp))
+                .padding(22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
             Box(Modifier.size(82.dp).clip(CircleShape).background(PaleAccent).clickable { onAvatarClick() }, Alignment.Center) {
                 if (avatarBitmap != null) Image(avatarBitmap, contentDescription = "Аватар профиля", modifier = Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
                 else Text(name.take(1).uppercase(), fontSize = 30.sp, color = Accent, fontWeight = FontWeight.Bold)
@@ -1170,7 +1177,10 @@ private fun ChatPage(chat: KMChat, draft: String, replyToId: Long?, deletingMess
     }
     LaunchedEffect(chat.messages.size) { if (chat.messages.isNotEmpty()) listState.animateScrollToItem(chat.messages.lastIndex) }
     Column(Modifier.fillMaxSize().background(Page).imePadding()) {
-        Row(Modifier.fillMaxWidth().background(SurfaceWhite).padding(horizontal = 12.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth()
+            .background(Brush.verticalGradient(if (darkPalette) listOf(Color(0xFF202B3B), Color(0xFF182231)) else listOf(Color(0xF7FFFFFF), Color(0xFFEFF2FA)))
+            .border(width = 0.6.dp, color = Line.copy(alpha = 0.75f))
+            .padding(horizontal = 12.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("‹", Modifier.clickable { onBack() }.padding(horizontal = 9.dp), fontSize = 31.sp, color = Ink)
             val chatAvatar = remember(chat.avatar) { decodeAvatar(chat.avatar) }
             Box(Modifier.size(42.dp).clip(CircleShape).clickable { onTitleTap() }, Alignment.Center) {
@@ -1179,7 +1189,7 @@ private fun ChatPage(chat: KMChat, draft: String, replyToId: Long?, deletingMess
                 if (peerOnline) Box(Modifier.align(Alignment.BottomEnd).size(11.dp).clip(CircleShape).background(Color(0xFF25B66A)).border(1.5.dp, SurfaceWhite, CircleShape))
             }
             Column(Modifier.weight(1f).clickable { onTitleTap() }.padding(start = 10.dp)) { Text(chat.title, fontWeight = FontWeight.SemiBold, color = Ink, fontSize = 16.sp); Text(chat.subtitle.substringAfter("·", chat.kind).trim(), color = Muted, fontSize = 11.sp) }
-            Text("☎", Modifier.clickable { onCallTap() }.padding(horizontal = 8.dp), color = Accent, fontSize = 21.sp)
+            CallActionIcon { onCallTap() }
             SpriteOrText("more_options", "···", 22)
         }
         AnimatedVisibility(peerTyping, enter = fadeIn(tween(160)), exit = fadeOut(tween(160))) {
@@ -1200,7 +1210,10 @@ private fun ChatPage(chat: KMChat, draft: String, replyToId: Long?, deletingMess
                 }
             }
         }
-        Column(Modifier.fillMaxWidth().background(SurfaceWhite).padding(horizontal = 10.dp, vertical = 8.dp)) {
+        Column(Modifier.fillMaxWidth()
+            .background(Brush.verticalGradient(if (darkPalette) listOf(Color(0xFF202B3B), Color(0xFF182231)) else listOf(Color(0xF7FFFFFF), Color(0xFFEFF2FA)))
+            .border(width = 0.6.dp, color = Line.copy(alpha = 0.75f))
+            .padding(horizontal = 10.dp, vertical = 8.dp)) {
             AnimatedVisibility(replyMessage != null) {
                 Row(Modifier.fillMaxWidth().padding(bottom = 8.dp).background(PaleAccent, RoundedCornerShape(10.dp)).padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) { Text(localized("Ответ на сообщение"), color = Accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold); Text(replyMessage?.text ?: "Вложение", color = Ink, fontSize = 12.sp, maxLines = 1) }
@@ -1216,7 +1229,7 @@ private fun ChatPage(chat: KMChat, draft: String, replyToId: Long?, deletingMess
                 Spacer(Modifier.width(5.dp))
                 Box(Modifier.size(40.dp).clip(CircleShape).background(if (recording) Color(0xFFD94B58) else PaleAccent).clickable { toggleVoiceRecording() }, Alignment.Center) {
                     if (recording) Text("■", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                    else SpriteOrText("voice_microphone", "●", 20, tint = Accent)
+                    else MicrophoneGlyph()
                 }
                 Spacer(Modifier.width(5.dp))
                 Box(Modifier.size(44.dp).clip(CircleShape).background(Accent).clickable { onSend() }, Alignment.Center) { SpriteOrText("send_message", "➤", 22, tint = Color.White) }
@@ -1278,6 +1291,42 @@ private fun MessageBubble(message: KMMessage, highlighted: Boolean, onTap: () ->
             Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) { if (message.edited) Text("изм.", color = Muted, fontSize = 9.sp); Text(message.time, color = Muted, fontSize = 10.sp); if (message.mine) MessageDeliveryMark(message.read) }
         }
         if (message.reaction.isNotBlank()) Text(message.reaction, Modifier.padding(horizontal = 8.dp).offset(y = (-3).dp), fontSize = 14.sp)
+    }
+}
+
+@Composable
+private fun MicrophoneGlyph() {
+    Canvas(Modifier.size(22.dp)) {
+        val w = size.width
+        val h = size.height
+        drawRoundRect(Accent, topLeft = androidx.compose.ui.geometry.Offset(w * 0.36f, h * 0.10f), size = androidx.compose.ui.geometry.Size(w * 0.28f, h * 0.52f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.14f))
+        val arc = androidx.compose.ui.graphics.Path().apply {
+            moveTo(w * 0.20f, h * 0.46f)
+            cubicTo(w * 0.20f, h * 0.88f, w * 0.80f, h * 0.88f, w * 0.80f, h * 0.46f)
+        }
+        drawPath(arc, Accent, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.8.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round))
+        drawLine(Accent, androidx.compose.ui.geometry.Offset(w * 0.50f, h * 0.79f), androidx.compose.ui.geometry.Offset(w * 0.50f, h * 0.96f), 1.8.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        drawLine(Accent, androidx.compose.ui.geometry.Offset(w * 0.34f, h * 0.96f), androidx.compose.ui.geometry.Offset(w * 0.66f, h * 0.96f), 1.8.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+    }
+}
+
+@Composable
+private fun CallActionIcon(onClick: () -> Unit) {
+    Canvas(Modifier.size(42.dp).clip(CircleShape).clickable { onClick() }) {
+        drawCircle(if (darkPalette) Color(0xFF33436A) else Color(0xFFE8ECFF), radius = size.minDimension * 0.49f)
+        val p = androidx.compose.ui.graphics.Path().apply {
+            moveTo(size.width * 0.31f, size.height * 0.23f)
+            cubicTo(size.width * 0.25f, size.height * 0.31f, size.width * 0.34f, size.height * 0.57f, size.width * 0.49f, size.height * 0.69f)
+            cubicTo(size.width * 0.61f, size.height * 0.79f, size.width * 0.72f, size.height * 0.70f, size.width * 0.75f, size.height * 0.61f)
+            moveTo(size.width * 0.31f, size.height * 0.23f)
+            lineTo(size.width * 0.43f, size.height * 0.18f)
+            lineTo(size.width * 0.55f, size.height * 0.37f)
+            lineTo(size.width * 0.47f, size.height * 0.48f)
+            moveTo(size.width * 0.57f, size.height * 0.57f)
+            lineTo(size.width * 0.69f, size.height * 0.50f)
+            lineTo(size.width * 0.81f, size.height * 0.62f)
+        }
+        drawPath(p, Accent, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
     }
 }
 
