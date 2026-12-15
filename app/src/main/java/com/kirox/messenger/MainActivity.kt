@@ -596,7 +596,7 @@ private fun KayroMessRoot() {
             try {
                 if (normalized.uppercase(Locale.ROOT) == userId) throw IllegalStateException("Это твой собственный ID")
                 val user = when {
-                    normalized.matches(Regex("\\d{9}")) -> KayroApi.lookupUserByNumber(authToken, normalized).optJSONObject("user") ?: JSONObject()
+                    (normalized.matches(Regex("\\d{9}")) || normalized.matches(Regex("\\+\\d{10,12}"))) -> KayroApi.lookupUserByNumber(authToken, normalized).optJSONObject("user") ?: JSONObject()
                     normalized.startsWith("@") || normalized.matches(Regex("[A-Za-z0-9_]{4,20}")) -> {
                         val query = normalized.removePrefix("@")
                         val results = KayroApi.searchUsers(authToken, query).optJSONArray("items") ?: JSONArray()
@@ -978,13 +978,27 @@ private fun TypingIndicator() {
 
 @Composable
 private fun InternalNumberDialog(number: String, onDismiss: () -> Unit, onChoose: (String) -> Unit) {
-    var value by remember(number) { mutableStateOf(number) }
-    var shown by remember { mutableStateOf(number.ifBlank { "000000000" }) }
+    val countryCodes = listOf(
+        "+1" to "США / Канада", "+7" to "Россия / Казахстан", "+20" to "Египет",
+        "+27" to "ЮАР", "+30" to "Греция", "+31" to "Нидерланды", "+32" to "Бельгия",
+        "+33" to "Франция", "+34" to "Испания", "+36" to "Венгрия", "+39" to "Италия",
+        "+40" to "Румыния", "+41" to "Швейцария", "+43" to "Австрия", "+44" to "Великобритания",
+        "+45" to "Дания", "+46" to "Швеция", "+47" to "Норвегия", "+48" to "Польша",
+        "+49" to "Германия", "+52" to "Мексика", "+55" to "Бразилия", "+61" to "Австралия",
+        "+62" to "Индонезия", "+63" to "Филиппины", "+64" to "Новая Зеландия",
+        "+81" to "Япония", "+82" to "Южная Корея", "+90" to "Турция", "+91" to "Индия",
+        "+351" to "Португалия", "+353" to "Ирландия", "+358" to "Финляндия", "+380" to "Украина"
+    )
+    val existingCode = countryCodes.firstOrNull { number.startsWith(it.first) }
+    var countryCode by remember(number) { mutableStateOf(existingCode?.first ?: "+33") }
+    var value by remember(number) { mutableStateOf(if (existingCode != null) number.removePrefix(existingCode.first).takeLast(9) else number.filter(Char::isDigit).takeLast(9)) }
+    var shown by remember { mutableStateOf(number.ifBlank { countryCode + "000000000" }) }
+    var expanded by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     LaunchedEffect(number) {
         if (number.isNotBlank()) {
             repeat(14) {
-                shown = (1..9).map { ('0'..'9').random() }.joinToString("")
+                shown = countryCode + (1..9).map { ('0'..'9').random() }.joinToString("")
                 delay(35)
             }
             shown = number
@@ -992,15 +1006,26 @@ private fun InternalNumberDialog(number: String, onDismiss: () -> Unit, onChoose
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Твой номер KayroMess") },
+        title = { Text("Номер KayroMess") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Выбери свободный внутренний номер из 9 цифр.", color = Muted, fontSize = 12.sp)
+                Text("Выбери международный код страны и 9 цифр. Это публичный номер внутри KayroMess, он не является телефонной SIM-картой.", color = Muted, fontSize = 12.sp)
+                Box {
+                    OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) {
+                        Text(countryCode + "  ·  " + (countryCodes.firstOrNull { it.first == countryCode }?.second ?: "Код страны"))
+                    }
+                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, modifier = Modifier.heightIn(max = 360.dp).background(SurfaceWhite)) {
+                        countryCodes.forEach { item ->
+                            DropdownMenuItem(text = { Text(item.first + "  " + item.second, color = Ink) }, onClick = { countryCode = item.first; expanded = false; error = "" })
+                        }
+                    }
+                }
                 OutlinedTextField(
                     value = value,
                     onValueChange = { value = it.filter(Char::isDigit).take(9); error = "" },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("9 цифр") },
+                    label = { Text("9 цифр после кода страны") },
+                    prefix = { Text(countryCode, color = Accent, fontWeight = FontWeight.Bold) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
                     shape = RoundedCornerShape(14.dp)
@@ -1009,14 +1034,13 @@ private fun InternalNumberDialog(number: String, onDismiss: () -> Unit, onChoose
                 if (number.isNotBlank()) {
                     Text("Текущий номер", color = Muted, fontSize = 11.sp)
                     AnimatedContent(targetState = shown, transitionSpec = { fadeIn(tween(100)) togetherWith fadeOut(tween(70)) }, label = "number-reveal") {
-                        Text(it, color = Accent, fontSize = 25.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+                        Text(it, color = Accent, fontSize = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
                     }
                 }
-                Text("Это внутренний номер, а не телефон. Номер должен быть свободен и будет привязан к твоему аккаунту.", color = Muted, fontSize = 11.sp)
             }
         },
         confirmButton = {
-            TextButton(onClick = { if (value.length == 9) onChoose(value) else error = "Нужно указать ровно 9 цифр." }, enabled = value.length == 9) { Text("Сохранить номер") }
+            TextButton(onClick = { if (value.length == 9) onChoose(countryCode + value) else error = "Укажи ровно 9 цифр после кода страны." }, enabled = value.length == 9) { Text("Сохранить номер") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Закрыть") } }
     )
@@ -1616,13 +1640,13 @@ private fun AddContactDialog(userId: String, onDismiss: () -> Unit, onAdd: (Stri
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 Text("Введи KayroMess ID, @username или внутренний номер из 9 цифр.", color = Muted, fontSize = 13.sp)
-                OutlinedTextField(value = value, onValueChange = { value = it.filter { ch -> ch in 'A'..'Z' || ch in 'a'..'z' || ch in '0'..'9' || ch == '-' || ch == '_' || ch == '@' }.take(21); error = "" }, modifier = Modifier.fillMaxWidth(), label = { Text("ID / @username / 9 цифр") }, singleLine = true)
+                OutlinedTextField(value = value, onValueChange = { value = it.filter { ch -> ch in 'A'..'Z' || ch in 'a'..'z' || ch in '0'..'9' || ch == '-' || ch == '_' || ch == '@' || ch == '+' }.take(24); error = "" }, modifier = Modifier.fillMaxWidth(), label = { Text("ID / @username / 9 цифр") }, singleLine = true)
                 if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
             }
         },
         confirmButton = { TextButton(enabled = !loading, onClick = {
             val normalized = value.trim()
-            val isNumber = normalized.matches(Regex("\\d{9}"))
+            val isNumber = normalized.matches(Regex("\\d{9}")) || normalized.matches(Regex("\\+\\d{10,12}"))
             val isUsername = !isNumber && (normalized.startsWith("@") || normalized.matches(Regex("[A-Za-z0-9_]{4,20}")))
             when {
                 !isNumber && !isUsername && !normalized.uppercase(Locale.ROOT).matches(Regex("KM-[A-Z0-9]{8}")) -> error = "Введи ID, @username или 9-значный номер"
