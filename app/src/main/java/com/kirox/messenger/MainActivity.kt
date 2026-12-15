@@ -942,13 +942,13 @@ private fun ProfilePage(name: String, username: String, bio: String, avatar: Str
             }
             Text(if (serverConnected) "Твой ID доступен для поиска и добавления контактов." else "Поиск пользователей станет доступен после подключения сервера.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 9.dp))
             Spacer(Modifier.height(10.dp))
-            Surface(color = Page, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().clickable { onShowNumber() }) {
+            Surface(color = Page, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().then(if (isAdmin) Modifier.clickable { onShowNumber() } else Modifier)) {
                 Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(localized("Внутренний номер KayroMess"), color = Muted, fontSize = 11.sp)
                         Text(if (internalNumber.isBlank()) "Номер ещё не назначен" else internalNumber, color = Ink, fontSize = 17.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
                     }
-                    TextButton(onClick = onShowNumber) { Text(localized("Получить номер")) }
+                    if (isAdmin) TextButton(onClick = onShowNumber) { Text(if (internalNumber.isBlank()) "Назначить номер" else "Изменить номер") }
                 }
             }
             Spacer(Modifier.height(10.dp))
@@ -959,12 +959,17 @@ private fun ProfilePage(name: String, username: String, bio: String, avatar: Str
                 }
             }
             Spacer(Modifier.height(16.dp)); OutlinedButton(onClick = onEdit, shape = RoundedCornerShape(12.dp)) { SpriteOrText("edit_profile", "✎", 17); Spacer(Modifier.width(7.dp)); Text("Изменить профиль") }
-            Spacer(Modifier.height(12.dp))
-            Button(onClick = onManageBadges, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) {
-                Text(localized(if (isAdmin) "Панель разработчика" else "Панель администратора").uppercase(Locale.ROOT))
+            if (isAdmin) {
+                Spacer(Modifier.height(12.dp))
+                Button(onClick = onManageBadges, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) {
+                    Text("ПАНЕЛЬ РАЗРАБОТЧИКА")
+                }
+                Text("Права владельца подтверждены сервером", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 5.dp))
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(onClick = onPublishNews, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) { Text("Опубликовать новость") }
+                Spacer(Modifier.height(7.dp))
+                OutlinedButton(onClick = onAppeals, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) { Text("Центр апелляций") }
             }
-            Text(if (isAdmin) "Права владельца подтверждены сервером" else "Если ты владелец, проверь ADMIN_EMAIL в настройках Wispbyte.", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 5.dp))
-            if (isAdmin) { Spacer(Modifier.height(8.dp)); OutlinedButton(onClick = onPublishNews, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) { Text("Опубликовать новость") }; Spacer(Modifier.height(7.dp)); OutlinedButton(onClick = onAppeals, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) { Text("Центр апелляций") } }
         }
         Spacer(Modifier.height(12.dp))
         Column(Modifier.background(SurfaceWhite).fillMaxWidth().padding(horizontal = 18.dp)) {
