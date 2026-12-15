@@ -166,7 +166,8 @@ private fun KayroMessRoot() {
     val prefs = remember { context.getSharedPreferences("kayromess_v2", Context.MODE_PRIVATE) }
     var authToken by remember { mutableStateOf(prefs.getString("auth_token", "") ?: "") }
     LaunchedEffect(Unit) {
-        darkPalette = prefs.getBoolean("dark_theme", false)
+        darkPalette = true
+        prefs.edit().putBoolean("dark_theme", true).apply()
         appLanguage = prefs.getString("language", "ru") ?: "ru"
     }
     SideEffect {
