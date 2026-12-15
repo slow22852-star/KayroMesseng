@@ -52,7 +52,7 @@ internal object KayroApi {
             connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             val stream = if (connection.responseCode in 200..299) connection.inputStream else connection.errorStream
             val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-            val json = if (response.isBlank()) JSONObject() else JSONObject(response)
+            val json = if (response.isBlank()) JSONObject() else try { JSONObject(response) } catch (_: Exception) { JSONObject().put("detail", response.take(500)) }
             if (connection.responseCode !in 200..299) {
                 val detail = json.opt("detail")
                 if (detail is JSONObject) {
@@ -79,7 +79,7 @@ internal object KayroApi {
         try {
             val stream = if (connection.responseCode in 200..299) connection.inputStream else connection.errorStream
             val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-            val json = if (response.isBlank()) JSONObject() else JSONObject(response)
+            val json = if (response.isBlank()) JSONObject() else try { JSONObject(response) } catch (_: Exception) { JSONObject().put("detail", response.take(500)) }
             if (connection.responseCode !in 200..299) throw IllegalStateException(json.opt("detail")?.toString() ?: "Ошибка сервера")
             json
         } finally { connection.disconnect() }
@@ -105,7 +105,7 @@ internal object KayroApi {
             }
             val stream = if (connection.responseCode in 200..299) connection.inputStream else connection.errorStream
             val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-            val json = if (response.isBlank()) JSONObject() else JSONObject(response)
+            val json = if (response.isBlank()) JSONObject() else try { JSONObject(response) } catch (_: Exception) { JSONObject().put("detail", response.take(500)) }
             if (connection.responseCode !in 200..299) throw IllegalStateException(json.opt("detail")?.toString() ?: "Не удалось загрузить файл")
             json
         } finally { connection.disconnect() }
