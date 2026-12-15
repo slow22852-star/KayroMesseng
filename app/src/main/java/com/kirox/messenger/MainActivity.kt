@@ -566,6 +566,7 @@ private fun KayroMessRoot() {
                                     profileName, profileUsername, profileBio, profileAvatar, userId, isAdmin, serverConnected,
                                     developerBadge, partnerBadge, internalNumber, hasSubscription, appLanguage,
                     onAppeals = { scope.launch { try { appealItems = KayroApi.adminAppeals(authToken).optJSONArray("items") ?: JSONArray(); appealInboxOpen = true } catch (e: Exception) { Toast.makeText(context, e.message ?: "Не удалось загрузить апелляции", Toast.LENGTH_LONG).show() } } },
+                                    onBadgeInfo = { badgeInfo = it },
                                     onCopyId = { clipboard.setText(AnnotatedString(userId)) },
                                     onEdit = { profileEdit = true },
                                     onAvatarClick = { avatarPicker.launch("image/*") },
@@ -848,7 +849,7 @@ private fun ContactsPage(contacts: List<KMChat>, onOpen: (KMChat) -> Unit, onAdd
 }
 
 @Composable
-private fun ProfilePage(name: String, username: String, bio: String, avatar: String, userId: String, isAdmin: Boolean, serverConnected: Boolean, developerBadge: Boolean, partnerBadge: Boolean, internalNumber: String, hasSubscription: Boolean, language: String, onCopyId: () -> Unit, onEdit: () -> Unit, onAvatarClick: () -> Unit, onShowNumber: () -> Unit, onPublishNews: () -> Unit, onManageBadges: () -> Unit, onAppeals: () -> Unit, onOptionClick: (String) -> Unit) {
+private fun ProfilePage(name: String, username: String, bio: String, avatar: String, userId: String, isAdmin: Boolean, serverConnected: Boolean, developerBadge: Boolean, partnerBadge: Boolean, internalNumber: String, hasSubscription: Boolean, language: String, onCopyId: () -> Unit, onEdit: () -> Unit, onAvatarClick: () -> Unit, onShowNumber: () -> Unit, onPublishNews: () -> Unit, onManageBadges: () -> Unit, onAppeals: () -> Unit, onBadgeInfo: (String) -> Unit, onOptionClick: (String) -> Unit) {
     val avatarBitmap = remember(avatar) { decodeAvatar(avatar) }
     Column(Modifier.fillMaxSize().background(Page).verticalScroll(rememberScrollState())) {
         Text(localized("Профиль"), Modifier.padding(start = 20.dp, top = 22.dp, bottom = 18.dp), fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Ink)
@@ -869,8 +870,8 @@ private fun ProfilePage(name: String, username: String, bio: String, avatar: Str
                 if (hasSubscription && avatarBitmap != null) Image(avatarBitmap, contentDescription = "Фото в нике Plus", modifier = Modifier.size(22.dp).clip(CircleShape), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
                 Text(name, fontSize = 19.sp, color = Ink, fontWeight = FontWeight.Bold)
                 if (hasSubscription) Text("✦ PLUS", color = Color(0xFFC9B7FF), fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFF57458B).copy(alpha = 0.35f)).padding(horizontal = 6.dp, vertical = 3.dp))
-                if (developerBadge) Box(Modifier.clickable { badgeInfo = "Разработчик KayroMess. Значок подтверждает официальный статус разработчика проекта." }) { BadgeMark("dev") }
-                if (partnerBadge) Box(Modifier.clickable { badgeInfo = "Партнёр KayroMess. Значок подтверждает официальный статус партнёра проекта." }) { BadgeMark("partner") }
+                if (developerBadge) Box(Modifier.clickable { onBadgeInfo("Разработчик KayroMess. Значок подтверждает официальный статус разработчика проекта.") }) { BadgeMark("dev") }
+                if (partnerBadge) Box(Modifier.clickable { onBadgeInfo("Партнёр KayroMess. Значок подтверждает официальный статус партнёра проекта.") }) { BadgeMark("partner") }
             }
             Text("@$username", color = Accent, fontSize = 13.sp)
             if (bio.isNotBlank()) Text(bio, color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 7.dp))
