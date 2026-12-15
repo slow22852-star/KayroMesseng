@@ -122,6 +122,8 @@ internal object KayroApi {
     suspend fun sendMediaMessage(token: String, recipientId: String, mediaUrl: String, mediaType: String, replyToId: Long? = null, caption: String = "") =
         post("/api/messages/send", JSONObject().put("recipient_id", recipientId).put("text", "").put("media_url", mediaUrl).put("media_type", mediaType).put("reply_to_id", replyToId ?: JSONObject.NULL).put("caption", caption), token)
 
+    suspend fun chooseInternalNumber(token: String, number: String) =
+        post("/api/profile/number", JSONObject().put("number", number), token)
     suspend fun profileMe(token: String) = get("/api/profile/me", token)
     suspend fun news(token: String) = get("/api/news", token)
     suspend fun ping(token: String) = post("/api/presence/ping", JSONObject(), token)
