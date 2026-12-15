@@ -681,7 +681,18 @@ private fun KayroMessRoot() {
         dismissButton = { TextButton(onClick = { badgeManagerOpen = false }) { Text("Закрыть") } }
     )
 
-    if (numberDialog) InternalNumberDialog(internalNumber, onDismiss = { numberDialog = false })
+    if (numberDialog) InternalNumberDialog(internalNumber, onDismiss = { numberDialog = false }, onChoose = { chosen ->
+        scope.launch {
+            try {
+                val result = KayroApi.chooseInternalNumber(authToken, chosen)
+                internalNumber = result.optJSONObject("user")?.optString("internal_number", chosen) ?: chosen
+                numberDialog = false
+                Toast.makeText(context, "Внутренний номер сохранён", Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                Toast.makeText(context, e.message ?: "Не удалось занять номер", Toast.LENGTH_LONG).show()
+            }
+        }
+    })
     if (callDemoOpen) CallDemoDialog(onDismiss = { callDemoOpen = false })
 
     if (adminNewsOpen && isAdmin) NewsComposeDialog(
@@ -901,28 +912,48 @@ private fun TypingIndicator() {
 }
 
 @Composable
-private fun InternalNumberDialog(number: String, onDismiss: () -> Unit) {
-    var shown by remember { mutableStateOf("000000000") }
+private fun InternalNumberDialog(number: String, onDismiss: () -> Unit, onChoose: (String) -> Unit) {
+    var value by remember(number) { mutableStateOf(number) }
+    var shown by remember { mutableStateOf(number.ifBlank { "000000000" }) }
+    var error by remember { mutableStateOf("") }
     LaunchedEffect(number) {
-        repeat(18) {
-            shown = (1..9).map { ('0'..'9').random() }.joinToString("")
-            delay(45)
+        if (number.isNotBlank()) {
+            repeat(14) {
+                shown = (1..9).map { ('0'..'9').random() }.joinToString("")
+                delay(35)
+            }
+            shown = number
         }
-        shown = number.ifBlank { "000000000" }
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(localized("Твой номер KayroMess")) },
+        title = { Text("Твой номер KayroMess") },
         text = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                Text("Внутренний номер аккаунта", color = Muted, fontSize = 12.sp)
-                AnimatedContent(targetState = shown, transitionSpec = { fadeIn(tween(100)) togetherWith fadeOut(tween(70)) }, label = "number-reveal") {
-                    Text(it, color = Accent, fontSize = 31.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Выбери свободный внутренний номер из 9 цифр.", color = Muted, fontSize = 12.sp)
+                OutlinedTextField(
+                    value = value,
+                    onValueChange = { value = it.filter(Char::isDigit).take(9); error = "" },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("9 цифр") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                    shape = RoundedCornerShape(14.dp)
+                )
+                if (error.isNotBlank()) Text(error, color = Color(0xFFD64B55), fontSize = 11.sp)
+                if (number.isNotBlank()) {
+                    Text("Текущий номер", color = Muted, fontSize = 11.sp)
+                    AnimatedContent(targetState = shown, transitionSpec = { fadeIn(tween(100)) togetherWith fadeOut(tween(70)) }, label = "number-reveal") {
+                        Text(it, color = Accent, fontSize = 25.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+                    }
                 }
-                Text("Это не номер телефона. По нему можно будет находить аккаунт внутри KayroMess.", color = Muted, fontSize = 11.sp)
+                Text("Это внутренний номер, а не телефон. Номер должен быть свободен и будет привязан к твоему аккаунту.", color = Muted, fontSize = 11.sp)
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Готово") } }
+        confirmButton = {
+            TextButton(onClick = { if (value.length == 9) onChoose(value) else error = "Нужно указать ровно 9 цифр." }, enabled = value.length == 9) { Text("Сохранить номер") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Закрыть") } }
     )
 }
 
