@@ -1042,6 +1042,53 @@ private fun CallDemoDialog(onDismiss: () -> Unit) {
 }
 
 @Composable
+private fun BlockedAccountPage(reason: String, onAppeal: () -> Unit) {
+    Box(Modifier.fillMaxSize().background(Color(0xFF080B12)).padding(26.dp), Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Box(Modifier.size(76.dp).clip(CircleShape).background(Color(0xFF3A2029)), Alignment.Center) { Text("!", color = Color(0xFFFF7887), fontSize = 42.sp, fontWeight = FontWeight.Bold) }
+            Text("Аккаунт заблокирован", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Text("Доступ к переписке временно ограничен.", color = Color(0xFF9CA6B7), fontSize = 14.sp)
+            Surface(color = Color(0xFF171D29), shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(17.dp)) {
+                    Text("Причина блокировки", color = Color(0xFF9CA6B7), fontSize = 12.sp)
+                    Text(reason.ifBlank { "Причина не указана" }, color = Color.White, fontSize = 15.sp, modifier = Modifier.padding(top = 7.dp))
+                }
+            }
+            Button(onClick = onAppeal, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { Text("Подать апелляцию") }
+            Text("После отправки обращение поступит владельцу KayroMess.", color = Color(0xFF788396), fontSize = 11.sp)
+        }
+    }
+}
+
+@Composable
+private fun AppealInboxDialog(items: JSONArray, onDismiss: () -> Unit, onDecision: (Long, String) -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Центр апелляций") },
+        text = {
+            Column(Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (items.length() == 0) Text("Апелляций пока нет.", color = Muted)
+                for (i in 0 until items.length()) {
+                    val item = items.optJSONObject(i) ?: continue
+                    Surface(color = Page, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                            Text("@" + item.optString("username") + " · " + item.optString("user_id"), color = Ink, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text(item.optString("message"), color = Ink, fontSize = 13.sp)
+                            Text("Статус: " + item.optString("status"), color = Muted, fontSize = 11.sp)
+                            if (item.optString("status") == "pending") Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                Button(onClick = { onDecision(item.optLong("id"), "unban") }, modifier = Modifier.weight(1f)) { Text("Разблокировать") }
+                                OutlinedButton(onClick = { onDecision(item.optLong("id"), "reject") }, modifier = Modifier.weight(1f)) { Text("Отклонить") }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Закрыть") } }
+    )
+}
+
+@Composable
 private fun BadgeMark(type: String) {
     val isDev = type == "dev"
     val tone = if (isDev) Color(0xFF3478F6) else Color(0xFF16A38B)
