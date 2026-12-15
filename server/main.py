@@ -130,6 +130,7 @@ def init_db() -> None:
             "ALTER TABLE users ADD COLUMN developer_badge INTEGER NOT NULL DEFAULT 0",
             "ALTER TABLE users ADD COLUMN partner_badge INTEGER NOT NULL DEFAULT 0",
             "ALTER TABLE users ADD COLUMN bio TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE users ADD COLUMN nickname_photo TEXT NOT NULL DEFAULT '',",
             "ALTER TABLE users ADD COLUMN is_banned INTEGER NOT NULL DEFAULT 0",
             "ALTER TABLE users ADD COLUMN ban_reason TEXT NOT NULL DEFAULT ''",
             "ALTER TABLE users ADD COLUMN ban_at INTEGER NOT NULL DEFAULT 0",
@@ -221,7 +222,7 @@ def user_json(user: sqlite3.Row) -> dict[str, Any]:
     return {
         "id": user["id"], "email": user["email"], "name": user["name"],
         "surname": user["surname"], "username": user["username"],
-        "avatar": user["avatar"], "bio": user["bio"] if "bio" in user.keys() else "",
+        "avatar": user["avatar"], "nickname_photo": user["nickname_photo"] if "nickname_photo" in user.keys() else "", "bio": user["bio"] if "bio" in user.keys() else "",
         "developer_badge": (bool(user["developer_badge"]) if "developer_badge" in user.keys() else False) or user["email"].lower() == ADMIN_EMAIL,
         "partner_badge": bool(user["partner_badge"]) if "partner_badge" in user.keys() else False,
         "internal_number": user["internal_number"] if "internal_number" in user.keys() else "",
@@ -237,6 +238,7 @@ def public_user_json(user: sqlite3.Row) -> dict[str, Any]:
     return {
         "id": user["id"], "name": user["name"], "surname": user["surname"],
         "username": user["username"], "avatar": user["avatar"],
+        "nickname_photo": user["nickname_photo"] if "nickname_photo" in user.keys() else "",
         "bio": user["bio"] if "bio" in user.keys() else "",
         "developer_badge": (bool(user["developer_badge"]) if "developer_badge" in user.keys() else False) or user["email"].lower() == ADMIN_EMAIL,
         "partner_badge": bool(user["partner_badge"]) if "partner_badge" in user.keys() else False,
@@ -274,6 +276,7 @@ class UpdateProfile(BaseModel):
     surname: str = Field(default="", max_length=50)
     username: str = Field(min_length=4, max_length=20, pattern=r"^[A-Za-z0-9_]+$")
     avatar: str = Field(default="", max_length=350000)
+    nickname_photo: str = Field(default="", max_length=350000)
 
 
 class NewsPost(BaseModel):
@@ -397,8 +400,8 @@ def profile_update(data: UpdateProfile, user=Depends(current_user)):
         raise HTTPException(status_code=422, detail="Username: 4–20 символов, только латиница, цифры и _")
     try:
         with db() as conn:
-            conn.execute("UPDATE users SET name=?,surname=?,username=?,avatar=? WHERE id=?",
-                         (data.name.strip(), data.surname.strip(), username, data.avatar.strip(), user["id"]))
+            conn.execute("UPDATE users SET name=?,surname=?,username=?,avatar=?,nickname_photo=? WHERE id=?",
+                         (data.name.strip(), data.surname.strip(), username, data.avatar.strip(), data.nickname_photo.strip(), user["id"]))
             updated = conn.execute("SELECT * FROM users WHERE id=?", (user["id"],)).fetchone()
     except sqlite3.IntegrityError:
         raise HTTPException(status_code=409, detail="Имя пользователя уже занято")
