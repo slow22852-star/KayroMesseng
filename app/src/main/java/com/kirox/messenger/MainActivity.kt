@@ -32,6 +32,7 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.rememberInfiniteTransition
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -813,7 +814,7 @@ private fun ProfilePage(name: String, username: String, bio: String, avatar: Str
                 Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(localized("Внутренний номер KayroMess"), color = Muted, fontSize = 11.sp)
-                        Text(if (internalNumber.isBlank()) "Нажми «Получить номер»" else "•••••••••", color = Ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                        Text(if (internalNumber.isBlank()) "Номер ещё не назначен" else internalNumber, color = Ink, fontSize = 17.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
                     }
                     TextButton(onClick = onShowNumber) { Text(localized("Получить номер")) }
                 }
@@ -941,7 +942,7 @@ private fun CallDemoDialog(onDismiss: () -> Unit) {
                 }
                 Surface(color = Page, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(if (mode == "Видеозвонок") "▣" else "☎", color = Accent, fontSize = 38.sp)
+                        Canvas(Modifier.size(58.dp)) { val c = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height / 2f); drawCircle(Accent.copy(alpha = 0.12f), radius = size.minDimension * 0.48f, center = c); val p = androidx.compose.ui.graphics.Path().apply { moveTo(size.width * 0.32f, size.height * 0.25f); cubicTo(size.width * 0.25f, size.height * 0.30f, size.width * 0.30f, size.height * 0.57f, size.width * 0.48f, size.height * 0.70f); cubicTo(size.width * 0.62f, size.height * 0.82f, size.width * 0.72f, size.height * 0.74f, size.width * 0.75f, size.height * 0.64f); moveTo(size.width * 0.32f, size.height * 0.25f); lineTo(size.width * 0.45f, size.height * 0.20f); lineTo(size.width * 0.55f, size.height * 0.38f); lineTo(size.width * 0.48f, size.height * 0.48f); moveTo(size.width * 0.58f, size.height * 0.57f); lineTo(size.width * 0.69f, size.height * 0.50f); lineTo(size.width * 0.80f, size.height * 0.62f) }; drawPath(p, Accent, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)) }
                         Text(mode, color = Ink, fontWeight = FontWeight.SemiBold)
                         Text(if (started) "Соединение не подключено — это UI-демо" else "Предпросмотр интерфейса вызова", color = Muted, fontSize = 11.sp)
                     }
@@ -956,8 +957,51 @@ private fun CallDemoDialog(onDismiss: () -> Unit) {
 @Composable
 private fun BadgeMark(type: String) {
     val isDev = type == "dev"
-    Box(Modifier.size(if (isDev) 17.dp else 18.dp).clip(CircleShape).background(if (isDev) Color(0xFF287EDB) else Color(0xFF138A82)), Alignment.Center) {
-        Text(if (isDev) "✓" else "✦", color = Color.White, fontSize = if (isDev) 11.sp else 10.sp, fontWeight = FontWeight.Bold)
+    val tone = if (isDev) Color(0xFF3478F6) else Color(0xFF16A38B)
+    Canvas(Modifier.size(21.dp)) {
+        val c = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height / 2f)
+        val r = size.minDimension * 0.43f
+        drawCircle(tone, radius = r, center = c)
+        if (isDev) {
+            val p = androidx.compose.ui.graphics.Path().apply {
+                moveTo(size.width * 0.27f, size.height * 0.52f)
+                lineTo(size.width * 0.43f, size.height * 0.67f)
+                lineTo(size.width * 0.74f, size.height * 0.34f)
+            }
+            drawPath(p, Color.White, style = androidx.compose.ui.graphics.drawscope.Stroke(width = size.minDimension * 0.105f, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+        } else {
+            val p = androidx.compose.ui.graphics.Path().apply {
+                moveTo(size.width * 0.5f, size.height * 0.19f)
+                lineTo(size.width * 0.61f, size.height * 0.39f)
+                lineTo(size.width * 0.83f, size.height * 0.5f)
+                lineTo(size.width * 0.61f, size.height * 0.61f)
+                lineTo(size.width * 0.5f, size.height * 0.82f)
+                lineTo(size.width * 0.39f, size.height * 0.61f)
+                lineTo(size.width * 0.17f, size.height * 0.5f)
+                lineTo(size.width * 0.39f, size.height * 0.39f)
+                close()
+            }
+            drawPath(p, Color.White)
+        }
+    }
+}
+
+@Composable
+private fun MessageDeliveryMark(read: Boolean) {
+    val markColor = if (read) Color(0xFF279B79) else Muted
+    Canvas(Modifier.size(width = if (read) 19.dp else 11.dp, height = 13.dp)) {
+        fun tick(x: Float, color: Color) {
+            val p = androidx.compose.ui.graphics.Path().apply {
+                moveTo(x, size.height * 0.52f)
+                lineTo(x + size.width * 0.22f, size.height * 0.76f)
+                lineTo(x + size.width * 0.68f, size.height * 0.22f)
+            }
+            drawPath(p, color, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.8.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+        }
+        if (read) {
+            tick(size.width * 0.02f, markColor)
+            tick(size.width * 0.30f, markColor)
+        } else tick(size.width * 0.12f, markColor)
     }
 }
 
@@ -1139,7 +1183,7 @@ private fun MessageBubble(message: KMMessage, highlighted: Boolean, onTap: () ->
                     onClick = { offset -> richText.getStringAnnotations("username", offset, offset).firstOrNull()?.let { onUsernameClick(it.item) } }
                 )
             }
-            Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) { if (message.edited) Text("изм. ", color = Muted, fontSize = 9.sp); Text(message.time, color = Muted, fontSize = 10.sp); if (message.mine) Text(if (message.read) "  ✓✓" else "  ✓", color = if (message.read) Color(0xFF20A86B) else Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+            Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) { if (message.edited) Text("изм.", color = Muted, fontSize = 9.sp); Text(message.time, color = Muted, fontSize = 10.sp); if (message.mine) MessageDeliveryMark(message.read) }
         }
         if (message.reaction.isNotBlank()) Text(message.reaction, Modifier.padding(horizontal = 8.dp).offset(y = (-3).dp), fontSize = 14.sp)
     }
