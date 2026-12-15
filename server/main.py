@@ -400,7 +400,7 @@ def user_by_id(user_id: str, user=Depends(current_user)):
 @app.post("/api/profile/number")
 def choose_internal_number(data: dict, user=Depends(current_user)):
     number = str(data.get("number", "")).strip()
-    if not re.fullmatch(r"\\d{9}", number):
+    if not re.fullmatch(r"\d{9}", number):
         raise HTTPException(status_code=422, detail="Внутренний номер должен содержать ровно 9 цифр")
     with db() as conn:
         occupied = conn.execute("SELECT id FROM users WHERE internal_number=? AND id<>?", (number, user["id"])).fetchone()
