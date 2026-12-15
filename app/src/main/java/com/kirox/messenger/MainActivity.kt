@@ -104,7 +104,7 @@ private val Page get() = if (darkPalette) Color(0xFF080B12) else Color(0xFFF7F8F
 private val SurfaceWhite get() = if (darkPalette) Color(0xFF141923) else Color.White
 private val PaleAccent get() = if (darkPalette) Color(0xFF27233E) else Color(0xFFEEF0FF)
 
-private val MAIN_TABS = listOf("Чаты", "Контакты", "Каналы", "Профиль")
+private val MAIN_TABS = listOf("Чаты", "Звонки", "Профиль")
 private var appLanguage by mutableStateOf("ru")
 
 private fun localized(value: String): String {
@@ -600,9 +600,10 @@ private fun KayroMessRoot() {
                                     },
                                     onOptionClick = { settingsPage = it }
                                 )
+                                "Звонки" -> CallsPage(onOpenChat = { chat -> activeId = chat.id }, onCall = { callDemoOpen = true })
                                 "Контакты" -> ContactsPage(chats.filter { it.kind == "Личный чат" }, onOpen = { activeId = it.id }, onAdd = { addContactOpen = true })
                                 "Каналы" -> MainListPage("Каналы", chats.filter { it.kind == "Канал" || it.kind == "Группа" }, { activeId = it.id }, { createOpen = true }, showSearch = false)
-                                else -> MainListPage("KayroMess", chats.filter { it.title.contains(search, true) || it.subtitle.contains(search, true) }, { activeId = it.id }, { createOpen = true }, search, { search = it }, showSearch = true, statusLine = if (serverConnected) "Сейчас онлайн: $onlineCount" else "Подключаемся к серверу…")
+                                else -> MainListPage("KayroMess", chats.filter { it.title.contains(search, true) || it.subtitle.contains(search, true) }, { activeId = it.id }, { createOpen = true }, search, { search = it }, showSearch = true, statusLine = if (serverConnected) "Сейчас онлайн: $onlineCount" else "Подключаемся к серверу…", onContacts = { tab = "Контакты" }, onChannels = { tab = "Каналы" })
                             }
                         }
                     }
@@ -812,27 +813,41 @@ private fun KayroMessRoot() {
 
 @Composable
 private fun BottomNavBar(currentTab: String, onTab: (String) -> Unit) {
-    Row(Modifier.fillMaxWidth().background(SurfaceWhite).border(1.dp, Line).padding(vertical = 7.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-        listOf("Чаты" to "chat_bubble", "Контакты" to "add_contact", "Каналы" to "channel_broadcast", "Профиль" to "profile").forEach { (label, icon) ->
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp)
+            .clip(RoundedCornerShape(30.dp))
+            .background(Brush.horizontalGradient(listOf(Color(0xDD303034), Color(0xCC17171B), Color(0xDD303034))))
+            .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(30.dp))
+            .padding(horizontal = 8.dp, vertical = 7.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        listOf("Чаты" to "chat_bubble", "Звонки" to "call_history", "Профиль" to "profile").forEach { (label, icon) ->
             val selected = currentTab == label
-            val iconScale by animateFloatAsState(targetValue = if (selected) 1.12f else 1f, animationSpec = tween(220), label = "nav-icon-$label")
-            Column(Modifier.clip(RoundedCornerShape(12.dp)).clickable { onTab(label) }.padding(horizontal = 10.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.graphicsLayer(scaleX = iconScale, scaleY = iconScale)) { SpriteOrText(icon, "•", 22) }
-                Text(localized(label), fontSize = 10.sp, color = if (selected) Accent else Muted)
-                AnimatedVisibility(visible = selected, enter = fadeIn(tween(160)), exit = fadeOut(tween(120))) {
-                    Box(Modifier.padding(top = 3.dp).size(width = 14.dp, height = 2.dp).clip(RoundedCornerShape(2.dp)).background(Accent))
-                }
+            val iconScale by animateFloatAsState(targetValue = if (selected) 1.08f else 1f, animationSpec = tween(220), label = "nav-icon-$label")
+            Row(
+                Modifier.weight(1f).clip(RoundedCornerShape(24.dp))
+                    .background(if (selected) Color(0xFFF4F4F5) else Color.Transparent)
+                    .clickable { onTab(label) }.padding(horizontal = 9.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(Modifier.graphicsLayer(scaleX = iconScale, scaleY = iconScale)) { SpriteOrText(icon, if (label == "Звонки") "⌕" else "•", 20, tint = if (selected) Color(0xFF111114) else Color.White.copy(alpha = 0.78f)) }
+                if (selected) { Spacer(Modifier.width(7.dp)); Text(localized(label), fontSize = 11.sp, color = Color(0xFF111114), fontWeight = FontWeight.SemiBold) }
             }
         }
     }
 }
 
 @Composable
-private fun MainListPage(title: String, items: List<KMChat>, onOpen: (KMChat) -> Unit, onCreate: () -> Unit, search: String = "", onSearch: (String) -> Unit = {}, showSearch: Boolean = false, statusLine: String = "Официальные чаты KayroMess") {
-    Column(Modifier.fillMaxSize().background(Page)) {
-        Row(Modifier.fillMaxWidth().background(SurfaceWhite).padding(horizontal = 20.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) { Text(localized(title), fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Ink); Text(localized(statusLine), fontSize = 12.sp, color = Muted) }
-            Box(Modifier.size(42.dp).clip(CircleShape).background(PaleAccent).clickable { onCreate() }, Alignment.Center) { SpriteOrText("compose_new_chat", "+", 22) }
+private fun MainListPage(title: String, items: List<KMChat>, onOpen: (KMChat) -> Unit, onCreate: () -> Unit, search: String = "", onSearch: (String) -> Unit = {}, showSearch: Boolean = false, statusLine: String = "Официальные чаты KayroMess", onContacts: () -> Unit = {}, onChannels: () -> Unit = {}) {
+    Column(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0xFF28282D), Color(0xFF101013), Color(0xFF070708)), radius = 1050f))) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) { Text(localized(title), fontSize = 27.sp, fontWeight = FontWeight.Bold, color = Color.White); Text(localized(statusLine), fontSize = 12.sp, color = Color(0xFF9A9AA2)) }
+            if (showSearch) {
+                TextButton(onClick = onContacts) { SpriteOrText("add_contact", "＋", 18, tint = Color.White) }
+                TextButton(onClick = onChannels) { SpriteOrText("channel_broadcast", "◉", 18, tint = Color.White) }
+            }
+            Box(Modifier.size(42.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.13f)).border(1.dp, Color.White.copy(alpha = 0.15f), CircleShape).clickable { onCreate() }, Alignment.Center) { SpriteOrText("compose_new_chat", "+", 22, tint = Color.White) }
         }
         if (showSearch) TextField(value = search, onValueChange = onSearch, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).height(54.dp), placeholder = { Text(localized("Поиск"), color = Muted) }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = TextFieldDefaults.colors(focusedContainerColor = SurfaceWhite, unfocusedContainerColor = SurfaceWhite, focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
         if (items.isEmpty()) Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) { Column(horizontalAlignment = Alignment.CenterHorizontally) { Text(localized("Пока здесь пусто"), color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 17.sp); Spacer(Modifier.height(6.dp)); Text(localized("Создай чат, группу или канал"), color = Muted, fontSize = 13.sp); Spacer(Modifier.height(16.dp)); Button(onClick = onCreate, shape = RoundedCornerShape(14.dp)) { Text(localized("Создать")) } } }
@@ -843,14 +858,32 @@ private fun MainListPage(title: String, items: List<KMChat>, onOpen: (KMChat) ->
 @Composable
 private fun ChatRow(chat: KMChat, onClick: () -> Unit) {
     val avatarBitmap = remember(chat.avatar) { decodeAvatar(chat.avatar) }
-    Row(Modifier.fillMaxWidth().clickable { onClick() }.background(SurfaceWhite).padding(horizontal = 18.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clickable { onClick() }.background(Color(0x332D2D32)).padding(horizontal = 18.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
         if (avatarBitmap != null) Image(avatarBitmap, contentDescription = "Аватар", modifier = Modifier.size(51.dp).clip(CircleShape), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
         else Box(Modifier.size(51.dp).clip(CircleShape).background(PaleAccent), Alignment.Center) { Text(chat.title.take(1).uppercase(), color = Accent, fontWeight = FontWeight.Bold, fontSize = 19.sp) }
         Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f)) { Text(chat.title, color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis); Text(chat.messages.lastOrNull()?.let { if (it.mediaType.isNotBlank()) "Вложение" else it.text } ?: chat.subtitle.ifBlank { chat.kind }, color = Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         chat.messages.lastOrNull()?.let { Text(it.time, color = Muted, fontSize = 11.sp) }
     }
-    HorizontalDivider(color = Line, thickness = 0.6.dp, modifier = Modifier.padding(start = 82.dp))
+    HorizontalDivider(color = Color.White.copy(alpha = 0.07f), thickness = 0.6.dp, modifier = Modifier.padding(start = 82.dp))
+}
+
+@Composable
+private fun CallsPage(onOpenChat: (KMChat) -> Unit, onCall: () -> Unit) {
+    Column(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0xFF29292E), Color(0xFF101013), Color(0xFF070708)), radius = 1000f)).padding(horizontal = 22.dp)) {
+        Text("Звонки", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 22.dp, bottom = 8.dp))
+        Text("Недавние вызовы", color = Color(0xFF9A9AA2), fontSize = 13.sp)
+        Spacer(Modifier.weight(1f))
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.size(78.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.10f)).border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape), Alignment.Center) { SpriteOrText("call_history", "⌕", 34, tint = Color.White) }
+            Spacer(Modifier.height(16.dp))
+            Text("Звонков пока нет", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Text("Здесь будут отображаться недавние вызовы KayroMess.", color = Color(0xFF92929A), fontSize = 12.sp, modifier = Modifier.padding(top = 7.dp))
+            Spacer(Modifier.height(18.dp))
+            OutlinedButton(onClick = onCall, border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)), colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)) { Text("Проверить экран звонка") }
+        }
+        Spacer(Modifier.weight(1f))
+    }
 }
 
 @Composable
