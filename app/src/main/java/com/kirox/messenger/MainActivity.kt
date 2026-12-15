@@ -950,6 +950,7 @@ private fun ProfilePage(name: String, username: String, bio: String, avatar: Str
 @Composable
 private fun UserProfilePage(user: JSONObject, online: Boolean, lastSeen: Long, isAdmin: Boolean, onModerate: () -> Unit, onBack: () -> Unit) {
     val avatar = remember(user.optString("avatar")) { decodeAvatar(user.optString("avatar")) }
+    val nicknamePhoto = remember(user.optString("nickname_photo")) { decodeAvatar(user.optString("nickname_photo")) }
     val fullName = listOf(user.optString("name"), user.optString("surname")).filter { it.isNotBlank() }.joinToString(" ").ifBlank { "Пользователь" }
     val status = if (online) "В сети" else if (lastSeen > 0) "Был(а) в сети " + SimpleDateFormat("dd.MM.yyyy в HH:mm", Locale.getDefault()).format(Date(lastSeen * 1000L)) else "Время посещения неизвестно"
     Column(Modifier.fillMaxSize().background(Page)) {
@@ -967,7 +968,7 @@ private fun UserProfilePage(user: JSONObject, online: Boolean, lastSeen: Long, i
             }
             Spacer(Modifier.height(15.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                if (user.optBoolean("has_subscription") && avatar != null) Image(avatar, contentDescription = "Фото в нике Plus", modifier = Modifier.size(22.dp).clip(CircleShape), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                if (nicknamePhoto != null) Image(nicknamePhoto, contentDescription = "Фотография возле ника", modifier = Modifier.size(24.dp).clip(CircleShape), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
                 Text(fullName, color = Ink, fontSize = 21.sp, fontWeight = FontWeight.Bold)
                 if (user.optBoolean("has_subscription")) Text("✦ PLUS", color = Color(0xFFC9B7FF), fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFF57458B).copy(alpha = 0.35f)).padding(horizontal = 6.dp, vertical = 3.dp))
                 if (user.optBoolean("developer_badge")) BadgeMark("dev")
