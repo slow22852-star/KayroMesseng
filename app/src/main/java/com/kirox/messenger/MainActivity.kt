@@ -760,7 +760,7 @@ private fun KayroMessRoot() {
         text = { Text(badgeInfo, color = Muted) },
         confirmButton = { TextButton(onClick = { badgeInfo = "" }) { Text("Понятно") } }
     )
-    if (numberDialog) InternalNumberDialog(internalNumber, onDismiss = { numberDialog = false }, onChoose = { chosen ->
+    if (numberDialog && isAdmin) InternalNumberDialog(internalNumber, onDismiss = { numberDialog = false }, onChoose = { chosen ->
         scope.launch {
             try {
                 val result = KayroApi.chooseInternalNumber(authToken, chosen)
