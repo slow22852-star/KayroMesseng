@@ -407,7 +407,7 @@ private fun KayroMessRoot() {
         val target = chats.firstOrNull { it.id == activeId } ?: return
         scope.launch {
             try {
-                val mime = context.contentResolver.getType(uri) ?: if (type == "video") "video/mp4" else "image/jpeg"
+                val mime = context.contentResolver.getType(uri) ?: when (type) { "video" -> "video/mp4"; "audio" -> "audio/mp4"; else -> "image/jpeg" }
                 val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                     ?: throw IllegalStateException("Не удалось прочитать файл")
                 if (bytes.size > 12 * 1024 * 1024) throw IllegalStateException("Максимальный размер файла — 12 МБ")
