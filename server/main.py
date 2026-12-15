@@ -418,9 +418,12 @@ def user_by_id(user_id: str, user=Depends(current_user)):
 
 @app.post("/api/profile/number")
 def choose_internal_number(data: dict, user=Depends(current_user)):
+    # Only the project owner/developer may assign or change internal numbers.
+    if user["email"].strip().lower() != ADMIN_EMAIL:
+        raise HTTPException(status_code=403, detail="Изменять внутренние номера может только разработчик KayroMess")
     number = str(data.get("number", "")).strip()
-    if not (re.fullmatch(r"\d{9}", number) or re.fullmatch(r"\+\d{10,12}", number)):
-        raise HTTPException(status_code=422, detail="Номер должен содержать код страны и 9 цифр либо старый 9-значный формат")
+    if not re.fullmatch(r"\+\d{10,15}", number):
+        raise HTTPException(status_code=422, detail="Укажи номер в международном формате: +код страны и цифры номера")
     with db() as conn:
         occupied = conn.execute("SELECT id FROM users WHERE internal_number=? AND id<>?", (number, user["id"])).fetchone()
         if occupied:
