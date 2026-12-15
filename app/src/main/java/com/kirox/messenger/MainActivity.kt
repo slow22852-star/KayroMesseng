@@ -99,10 +99,10 @@ private var darkPalette by mutableStateOf(true)
 private val Ink get() = if (darkPalette) Color(0xFFF3F4F8) else Color(0xFF20242C)
 private val Muted get() = if (darkPalette) Color(0xFFA3A9B5) else Color(0xFF858B96)
 private val Line get() = if (darkPalette) Color(0xFF303744) else Color(0xFFE9EBEF)
-private val Accent = Color(0xFF5D70D6)
-private val Page get() = if (darkPalette) Color(0xFF111722) else Color(0xFFF7F8FA)
-private val SurfaceWhite get() = if (darkPalette) Color(0xFF1B2431) else Color.White
-private val PaleAccent get() = if (darkPalette) Color(0xFF29304D) else Color(0xFFEEF0FF)
+private val Accent = Color(0xFF8A7CFF)
+private val Page get() = if (darkPalette) Color(0xFF080B12) else Color(0xFFF7F8FA)
+private val SurfaceWhite get() = if (darkPalette) Color(0xFF141923) else Color.White
+private val PaleAccent get() = if (darkPalette) Color(0xFF27233E) else Color(0xFFEEF0FF)
 
 private val MAIN_TABS = listOf("Чаты", "Контакты", "Каналы", "Профиль")
 private var appLanguage by mutableStateOf("ru")
