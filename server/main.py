@@ -416,8 +416,8 @@ def user_by_id(user_id: str, user=Depends(current_user)):
 @app.post("/api/profile/number")
 def choose_internal_number(data: dict, user=Depends(current_user)):
     number = str(data.get("number", "")).strip()
-    if not re.fullmatch(r"\d{9}", number):
-        raise HTTPException(status_code=422, detail="Внутренний номер должен содержать ровно 9 цифр")
+    if not (re.fullmatch(r"\d{9}", number) or re.fullmatch(r"\+\d{10,12}", number)):
+        raise HTTPException(status_code=422, detail="Номер должен содержать код страны и 9 цифр либо старый 9-значный формат")
     with db() as conn:
         occupied = conn.execute("SELECT id FROM users WHERE internal_number=? AND id<>?", (number, user["id"])).fetchone()
         if occupied:
@@ -429,8 +429,8 @@ def choose_internal_number(data: dict, user=Depends(current_user)):
 
 @app.get("/api/users/by-number/{number}")
 def user_by_number(number: str, user=Depends(current_user)):
-    if not re.fullmatch(r"\d{9}", number):
-        raise HTTPException(status_code=422, detail="Внутренний номер должен содержать 9 цифр")
+    if not (re.fullmatch(r"\d{9}", number) or re.fullmatch(r"\+\d{10,12}", number)):
+        raise HTTPException(status_code=422, detail="Неверный формат номера KayroMess")
     with db() as conn:
         found = conn.execute("SELECT * FROM users WHERE internal_number=?", (number,)).fetchone()
     if not found:
