@@ -397,6 +397,20 @@ def user_by_id(user_id: str, user=Depends(current_user)):
         raise HTTPException(status_code=404, detail="Пользователь с таким ID не найден")
     return {"ok": True, "user": public_user_json(found)}
 
+@app.post("/api/profile/number")
+def choose_internal_number(data: dict, user=Depends(current_user)):
+    number = str(data.get("number", "")).strip()
+    if not re.fullmatch(r"\\d{9}", number):
+        raise HTTPException(status_code=422, detail="Внутренний номер должен содержать ровно 9 цифр")
+    with db() as conn:
+        occupied = conn.execute("SELECT id FROM users WHERE internal_number=? AND id<>?", (number, user["id"])).fetchone()
+        if occupied:
+            raise HTTPException(status_code=409, detail="Этот номер уже занят. Выбери другой.")
+        conn.execute("UPDATE users SET internal_number=? WHERE id=?", (number, user["id"]))
+        updated = conn.execute("SELECT * FROM users WHERE id=?", (user["id"],)).fetchone()
+    return {"ok": True, "user": user_json(updated)}
+
+
 @app.get("/api/users/by-number/{number}")
 def user_by_number(number: str, user=Depends(current_user)):
     if not re.fullmatch(r"\d{9}", number):
@@ -501,17 +515,19 @@ async def upload_media(file: UploadFile = File(...), user=Depends(current_user))
     allowed = {
         "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp",
         "image/gif": ".gif", "video/mp4": ".mp4", "video/webm": ".webm",
-        "video/quicktime": ".mov"
+        "video/quicktime": ".mov",
+        "audio/mp4": ".m4a", "audio/aac": ".aac", "audio/3gpp": ".3gp",
+        "audio/mpeg": ".mp3", "audio/ogg": ".ogg", "audio/webm": ".webm"
     }
     content_type = (file.content_type or "").lower()
     if content_type not in allowed:
-        raise HTTPException(status_code=415, detail="Поддерживаются JPG, PNG, WEBP, GIF, MP4, WEBM и MOV")
+        raise HTTPException(status_code=415, detail="Поддерживаются изображения, видео и аудио (M4A, AAC, 3GP, MP3, OGG, WEBM)")
     data = await file.read(12 * 1024 * 1024 + 1)
     if not data or len(data) > 12 * 1024 * 1024:
         raise HTTPException(status_code=413, detail="Файл пустой или больше 12 МБ")
     filename = uuid.uuid4().hex + allowed[content_type]
     (MEDIA_DIR / filename).write_bytes(data)
-    return {"ok": True, "media_url": "/media/" + filename, "media_type": "video" if content_type.startswith("video/") else ("gif" if content_type == "image/gif" else "image")}
+    return {"ok": True, "media_url": "/media/" + filename, "media_type": "audio" if content_type.startswith("audio/") else ("video" if content_type.startswith("video/") else ("gif" if content_type == "image/gif" else "image"))}
 
 
 @app.post("/api/typing/{peer_id}")
