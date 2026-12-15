@@ -1,6 +1,11 @@
 package com.kirox.messenger
 
 import android.content.Context
+import android.Manifest
+import android.content.pm.PackageManager
+import android.media.MediaRecorder
+import android.media.MediaPlayer
+import java.io.File
 import android.net.Uri
 import android.os.Build
 import android.graphics.ImageDecoder
@@ -1107,12 +1112,61 @@ private fun SettingChoice(title: String, selected: Boolean, onClick: () -> Unit)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ChatPage(chat: KMChat, draft: String, replyToId: Long?, deletingMessageId: Long?, peerOnline: Boolean, peerTyping: Boolean, onDraft: (String) -> Unit, onBack: () -> Unit, onSend: () -> Unit, onMessageTap: (KMMessage) -> Unit, onQuickReact: (KMMessage) -> Unit, onSwipeReply: (KMMessage) -> Unit, onCancelReply: () -> Unit, onReplyJump: (Long) -> Unit, onPickImage: () -> Unit, onPickVideo: () -> Unit, onPickGif: () -> Unit, onOpenStickers: () -> Unit, onSendSticker: (String) -> Unit, onCallTap: () -> Unit, onTitleTap: () -> Unit, onUsernameClick: (String) -> Unit) {
+private fun ChatPage(chat: KMChat, draft: String, replyToId: Long?, deletingMessageId: Long?, peerOnline: Boolean, peerTyping: Boolean, onDraft: (String) -> Unit, onBack: () -> Unit, onSend: () -> Unit, onMessageTap: (KMMessage) -> Unit, onQuickReact: (KMMessage) -> Unit, onSwipeReply: (KMMessage) -> Unit, onCancelReply: () -> Unit, onReplyJump: (Long) -> Unit, onPickImage: () -> Unit, onPickVideo: () -> Unit, onPickGif: () -> Unit, onSendVoice: (Uri) -> Unit, onOpenStickers: () -> Unit, onSendSticker: (String) -> Unit, onCallTap: () -> Unit, onTitleTap: () -> Unit, onUsernameClick: (String) -> Unit) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var showAttach by remember { mutableStateOf(false) }
     var highlightedId by remember { mutableStateOf<Long?>(null) }
     val replyMessage = chat.messages.firstOrNull { it.id == replyToId }
+    val context = LocalContext.current
+    var recording by remember { mutableStateOf(false) }
+    var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
+    var voiceFile by remember { mutableStateOf<File?>(null) }
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            try {
+                val file = File(context.cacheDir, "kayromess_voice_${System.currentTimeMillis()}.m4a")
+                val activeRecorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) MediaRecorder(context) else MediaRecorder()
+                activeRecorder.setAudioSource(MediaRecorder.AudioSource.MIC)
+                activeRecorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                activeRecorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                activeRecorder.setAudioEncodingBitRate(64000)
+                activeRecorder.setAudioSamplingRate(44100)
+                activeRecorder.setOutputFile(file.absolutePath)
+                activeRecorder.prepare()
+                activeRecorder.start()
+                recorder = activeRecorder
+                voiceFile = file
+                recording = true
+            } catch (e: Exception) {
+                recorder?.release()
+                recorder = null
+                recording = false
+                Toast.makeText(context, "Не удалось начать запись: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+        } else Toast.makeText(context, "Разреши доступ к микрофону для голосовых сообщений.", Toast.LENGTH_LONG).show()
+    }
+    fun toggleVoiceRecording() {
+        if (!recording) {
+            micPermission.launch(Manifest.permission.RECORD_AUDIO)
+        } else {
+            val file = voiceFile
+            try { recorder?.stop() } catch (_: Exception) { }
+            recorder?.release()
+            recorder = null
+            recording = false
+            voiceFile = null
+            if (file != null && file.exists() && file.length() > 1200L) onSendVoice(Uri.fromFile(file))
+            else Toast.makeText(context, "Запись слишком короткая.", Toast.LENGTH_SHORT).show()
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            try { recorder?.stop() } catch (_: Exception) { }
+            recorder?.release()
+            recorder = null
+        }
+    }
     LaunchedEffect(chat.messages.size) { if (chat.messages.isNotEmpty()) listState.animateScrollToItem(chat.messages.lastIndex) }
     Column(Modifier.fillMaxSize().background(Page).imePadding()) {
         Row(Modifier.fillMaxWidth().background(SurfaceWhite).padding(horizontal = 12.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1153,13 +1207,18 @@ private fun ChatPage(chat: KMChat, draft: String, replyToId: Long?, deletingMess
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(40.dp).clip(CircleShape).clickable { showAttach = true }, Alignment.Center) { SpriteOrText("attachment_paperclip", "+", 22) }
+                Box(Modifier.size(38.dp).clip(CircleShape).clickable { showAttach = true }, Alignment.Center) { SpriteOrText("attachment_paperclip", "+", 21) }
                 Box(Modifier.weight(1f).clip(RoundedCornerShape(22.dp)).background(Page).padding(horizontal = 15.dp, vertical = 12.dp)) {
                     if (draft.isEmpty()) Text(localized("Сообщение"), color = Muted, fontSize = 14.sp)
                     BasicTextField(value = draft, onValueChange = onDraft, modifier = Modifier.fillMaxWidth(), textStyle = androidx.compose.ui.text.TextStyle(color = Ink, fontSize = 15.sp), cursorBrush = SolidColor(Accent), maxLines = 5, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { onSend() }))
                 }
-                Spacer(Modifier.width(8.dp))
-                Box(Modifier.size(46.dp).clip(CircleShape).background(Accent).clickable { onSend() }, Alignment.Center) { SpriteOrText("send_message", "➤", 22, tint = Color.White) }
+                Spacer(Modifier.width(5.dp))
+                Box(Modifier.size(40.dp).clip(CircleShape).background(if (recording) Color(0xFFD94B58) else PaleAccent).clickable { toggleVoiceRecording() }, Alignment.Center) {
+                    if (recording) Text("■", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    else SpriteOrText("voice_microphone", "●", 20, tint = Accent)
+                }
+                Spacer(Modifier.width(5.dp))
+                Box(Modifier.size(44.dp).clip(CircleShape).background(Accent).clickable { onSend() }, Alignment.Center) { SpriteOrText("send_message", "➤", 22, tint = Color.White) }
             }
         }
     }
@@ -1192,6 +1251,7 @@ private fun MessageBubble(message: KMMessage, highlighted: Boolean, onTap: () ->
             when (message.mediaType) {
                 "image", "gif" -> MediaImage(message.mediaUri, message.mediaType == "gif")
                 "video" -> MediaVideo(message.mediaUri)
+                "audio" -> AudioMessagePlayer(message.mediaUri)
                 "sticker" -> Box(Modifier.fillMaxWidth().padding(vertical = 10.dp), Alignment.Center) { Text(message.text, color = Accent, fontSize = 26.sp, fontWeight = FontWeight.Bold) }
             }
             if (message.caption.isNotBlank()) Text(message.caption, color = Ink, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp))
@@ -1217,6 +1277,72 @@ private fun MessageBubble(message: KMMessage, highlighted: Boolean, onTap: () ->
             Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) { if (message.edited) Text("изм.", color = Muted, fontSize = 9.sp); Text(message.time, color = Muted, fontSize = 10.sp); if (message.mine) MessageDeliveryMark(message.read) }
         }
         if (message.reaction.isNotBlank()) Text(message.reaction, Modifier.padding(horizontal = 8.dp).offset(y = (-3).dp), fontSize = 14.sp)
+    }
+}
+
+@Composable
+private fun AudioMessagePlayer(uri: String) {
+    val context = LocalContext.current
+    var player by remember(uri) { mutableStateOf<MediaPlayer?>(null) }
+    var playing by remember(uri) { mutableStateOf(false) }
+    var loading by remember(uri) { mutableStateOf(false) }
+    DisposableEffect(uri) {
+        onDispose {
+            try { player?.release() } catch (_: Exception) { }
+            player = null
+        }
+    }
+    Row(
+        Modifier.widthIn(min = 190.dp, max = 260.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (darkPalette) Color(0x332D3D68) else Color(0xFFE9EDFF))
+            .clickable {
+                if (playing) {
+                    player?.pause()
+                    playing = false
+                } else if (player != null) {
+                    player?.start()
+                    playing = true
+                } else {
+                    try {
+                        loading = true
+                        val mp = MediaPlayer()
+                        player = mp
+                        mp.setDataSource(uri)
+                        mp.setOnPreparedListener {
+                            loading = false
+                            it.start()
+                            playing = true
+                        }
+                        mp.setOnCompletionListener {
+                            playing = false
+                            loading = false
+                            it.seekTo(0)
+                        }
+                        mp.setOnErrorListener { _, _, _ ->
+                            loading = false
+                            playing = false
+                            try { mp.release() } catch (_: Exception) { }
+                            player = null
+                            Toast.makeText(context, "Не удалось воспроизвести аудио", Toast.LENGTH_SHORT).show()
+                            true
+                        }
+                        mp.prepareAsync()
+                    } catch (e: Exception) {
+                        loading = false
+                        Toast.makeText(context, e.message ?: "Ошибка аудио", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            .padding(horizontal = 13.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(if (loading) "…" else if (playing) "Ⅱ" else "▶", color = Accent, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Column {
+            Text("Голосовое сообщение", color = Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(if (loading) "Загрузка…" else if (playing) "Воспроизведение" else "Нажми для прослушивания", color = Muted, fontSize = 10.sp)
+        }
     }
 }
 
