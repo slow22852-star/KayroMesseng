@@ -118,6 +118,13 @@ internal object KayroApi {
     suspend fun isPeerTyping(token: String, peerId: String) = get("/api/typing/$peerId", token).optBoolean("typing")
     suspend fun grantSubscription(token: String, userId: String, days: Int) =
         post("/api/admin/subscription/$userId", JSONObject().put("days", days), token)
+    suspend fun banUser(token: String, userId: String, reason: String) =
+        post("/api/admin/users/$userId/ban", JSONObject().put("reason", reason).put("banned", true), token)
+    suspend fun submitAppeal(token: String, message: String) =
+        post("/api/appeals", JSONObject().put("message", message), token)
+    suspend fun adminAppeals(token: String) = get("/api/admin/appeals", token)
+    suspend fun resolveAppeal(token: String, appealId: Long, decision: String, reply: String = "") =
+        post("/api/admin/appeals/$appealId/resolve", JSONObject().put("decision", decision).put("reply", reply), token)
 
     suspend fun sendMediaMessage(token: String, recipientId: String, mediaUrl: String, mediaType: String, replyToId: Long? = null, caption: String = "") =
         post("/api/messages/send", JSONObject().put("recipient_id", recipientId).put("text", if (mediaType == "audio") "Голосовое сообщение" else "").put("media_url", mediaUrl).put("media_type", mediaType).put("reply_to_id", replyToId ?: JSONObject.NULL).put("caption", caption), token)
