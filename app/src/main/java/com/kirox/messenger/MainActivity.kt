@@ -1358,10 +1358,10 @@ private fun ChatPage(chat: KMChat, draft: String, replyToId: Long?, deletingMess
         }
     }
     LaunchedEffect(chat.messages.size) { if (chat.messages.isNotEmpty()) listState.animateScrollToItem(chat.messages.lastIndex) }
-    Column(Modifier.fillMaxSize().background(Page).imePadding()) {
+    Column(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0xFF28282D), Color(0xFF111114), Color(0xFF060607)), radius = 1150f)).imePadding()) {
         Row(Modifier.fillMaxWidth()
-            .background(if (darkPalette) Color(0xFF202B3B) else Color(0xFFF5F6FC))
-            .border(width = 0.6.dp, color = Line.copy(alpha = 0.75f))
+            .background(Color(0xAA242428))
+            .border(width = 0.7.dp, color = Color.White.copy(alpha = 0.13f))
             .padding(horizontal = 12.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("‹", Modifier.clickable { onBack() }.padding(horizontal = 9.dp), fontSize = 31.sp, color = Ink)
             val chatAvatar = remember(chat.avatar) { decodeAvatar(chat.avatar) }
@@ -1393,8 +1393,8 @@ private fun ChatPage(chat: KMChat, draft: String, replyToId: Long?, deletingMess
             }
         }
         Column(Modifier.fillMaxWidth()
-            .background(if (darkPalette) Color(0xFF202B3B) else Color(0xFFF5F6FC))
-            .border(width = 0.6.dp, color = Line.copy(alpha = 0.75f))
+            .background(Color(0xAA242428))
+            .border(width = 0.7.dp, color = Color.White.copy(alpha = 0.13f))
             .padding(horizontal = 10.dp, vertical = 8.dp)) {
             AnimatedVisibility(replyMessage != null) {
                 Row(Modifier.fillMaxWidth().padding(bottom = 8.dp).background(PaleAccent, RoundedCornerShape(10.dp)).padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1404,7 +1404,7 @@ private fun ChatPage(chat: KMChat, draft: String, replyToId: Long?, deletingMess
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(38.dp).clip(CircleShape).clickable { showAttach = true }, Alignment.Center) { SpriteOrText("attachment_paperclip", "+", 21) }
-                Box(Modifier.weight(1f).clip(RoundedCornerShape(22.dp)).background(Page).padding(horizontal = 15.dp, vertical = 12.dp)) {
+                Box(Modifier.weight(1f).clip(RoundedCornerShape(22.dp)).background(Color(0xAA3A3A40)).border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(22.dp)).padding(horizontal = 15.dp, vertical = 12.dp)) {
                     if (draft.isEmpty()) Text(localized("Сообщение"), color = Muted, fontSize = 14.sp)
                     BasicTextField(value = draft, onValueChange = onDraft, modifier = Modifier.fillMaxWidth(), textStyle = androidx.compose.ui.text.TextStyle(color = Ink, fontSize = 15.sp), cursorBrush = SolidColor(Accent), maxLines = 5, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { onSend() }))
                 }
@@ -1427,7 +1427,8 @@ private fun MessageBubble(message: KMMessage, highlighted: Boolean, onTap: () ->
         Column(
             Modifier.widthIn(max = 300.dp)
                 .clip(RoundedCornerShape(topStart = 17.dp, topEnd = 17.dp, bottomStart = if (message.mine) 17.dp else 5.dp, bottomEnd = if (message.mine) 5.dp else 17.dp))
-                .background(if (highlighted) Color(0xFFFFE8A3) else if (message.mine) PaleAccent else SurfaceWhite)
+                .background(if (highlighted) Color(0xFFFFE8A3) else if (message.mine) Color(0xFFF5F5F6) else Color(0xB83C3C42))
+                .border(0.7.dp, if (message.mine) Color.White else Color.White.copy(alpha = 0.16f), RoundedCornerShape(topStart = 17.dp, topEnd = 17.dp, bottomStart = if (message.mine) 17.dp else 5.dp, bottomEnd = if (message.mine) 5.dp else 17.dp))
                 .pointerInput(message.id) { detectTapGestures(onTap = { onTap() }, onDoubleTap = { onDoubleTap() }) }
                 .pointerInput(message.id) {
                     var drag = 0f
@@ -1450,7 +1451,7 @@ private fun MessageBubble(message: KMMessage, highlighted: Boolean, onTap: () ->
                 "audio" -> AudioMessagePlayer(message.mediaUri)
                 "sticker" -> Box(Modifier.fillMaxWidth().padding(vertical = 10.dp), Alignment.Center) { Text(message.text, color = Accent, fontSize = 26.sp, fontWeight = FontWeight.Bold) }
             }
-            if (message.caption.isNotBlank()) Text(message.caption, color = Ink, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp))
+            if (message.caption.isNotBlank()) Text(message.caption, color = if (message.mine) Color(0xFF222226) else Color.White, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp))
             if (message.text.isNotBlank() && message.mediaType != "sticker") {
                 val richText = buildAnnotatedString {
                     val regex = Regex("@([A-Za-z0-9_]{4,20})")
@@ -1466,11 +1467,11 @@ private fun MessageBubble(message: KMMessage, highlighted: Boolean, onTap: () ->
                 }
                 ClickableText(
                     text = richText,
-                    style = androidx.compose.ui.text.TextStyle(color = Ink, fontSize = 15.sp, lineHeight = 20.sp),
+                    style = androidx.compose.ui.text.TextStyle(color = if (message.mine) Color(0xFF17171A) else Color.White, fontSize = 15.sp, lineHeight = 20.sp),
                     onClick = { offset -> richText.getStringAnnotations("username", offset, offset).firstOrNull()?.let { onUsernameClick(it.item) } }
                 )
             }
-            Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) { if (message.edited) Text("изм.", color = Muted, fontSize = 9.sp); Text(message.time, color = Muted, fontSize = 10.sp); if (message.mine) MessageDeliveryMark(message.read) }
+            Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) { if (message.edited) Text("изм.", color = if (message.mine) Color(0xFF77777E) else Color.White.copy(alpha = 0.62f), fontSize = 9.sp); Text(message.time, color = if (message.mine) Color(0xFF77777E) else Color.White.copy(alpha = 0.62f), fontSize = 10.sp); if (message.mine) MessageDeliveryMark(message.read) }
         }
         if (message.reaction.isNotBlank()) Text(message.reaction, Modifier.padding(horizontal = 8.dp).offset(y = (-3).dp), fontSize = 14.sp)
     }
