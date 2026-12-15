@@ -101,6 +101,15 @@ def init_db() -> None:
             text TEXT NOT NULL,
             created_at INTEGER NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS appeals (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id TEXT NOT NULL REFERENCES users(id),
+            message TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending',
+            admin_reply TEXT NOT NULL DEFAULT '',
+            created_at INTEGER NOT NULL,
+            resolved_at INTEGER NOT NULL DEFAULT 0
+        );
         CREATE TABLE IF NOT EXISTS typing_status (
             user_id TEXT NOT NULL,
             peer_id TEXT NOT NULL,
@@ -216,6 +225,8 @@ def user_json(user: sqlite3.Row) -> dict[str, Any]:
         "subscription_until": int(user["subscription_until"] or 0) if "subscription_until" in user.keys() else 0,
         "has_subscription": user["email"].lower() == ADMIN_EMAIL or int(user["subscription_until"] or 0) > int(time.time()),
         "is_admin": user["email"].lower() == ADMIN_EMAIL,
+        "is_banned": bool(user["is_banned"]) if "is_banned" in user.keys() else False,
+        "ban_reason": user["ban_reason"] if "ban_reason" in user.keys() else "",
     }
 
 
@@ -229,6 +240,8 @@ def public_user_json(user: sqlite3.Row) -> dict[str, Any]:
         "internal_number": user["internal_number"] if "internal_number" in user.keys() else "",
         "subscription_until": int(user["subscription_until"] or 0) if "subscription_until" in user.keys() else 0,
         "has_subscription": user["email"].lower() == ADMIN_EMAIL or int(user["subscription_until"] or 0) > int(time.time()),
+        "is_banned": bool(user["is_banned"]) if "is_banned" in user.keys() else False,
+        "ban_reason": user["ban_reason"] if "ban_reason" in user.keys() else "",
     }
 
 
@@ -566,6 +579,76 @@ def admin_subscription(user_id: str, data: dict, user=Depends(current_user)):
     return {"ok": True, "subscription_until": until}
 
 
+
+
+@app.post("/api/appeals")
+def submit_appeal(data: dict, user=Depends(current_user)):
+    message = str(data.get("message", "")).strip()
+    if not message or len(message) > 2000:
+        raise HTTPException(status_code=422, detail="Апелляция должна содержать от 1 до 2000 символов")
+    with db() as conn:
+        pending = conn.execute("SELECT id FROM appeals WHERE user_id=? AND status='pending'", (user["id"],)).fetchone()
+        if pending:
+            raise HTTPException(status_code=409, detail="У тебя уже есть апелляция на рассмотрении")
+        cur = conn.execute("INSERT INTO appeals(user_id,message,created_at) VALUES(?,?,?)",
+                           (user["id"], message, int(time.time())))
+    return {"ok": True, "appeal_id": cur.lastrowid}
+
+
+@app.get("/api/admin/appeals")
+def admin_appeals(user=Depends(current_user)):
+    if user["email"].lower() != ADMIN_EMAIL:
+        raise HTTPException(status_code=403, detail="Доступ только владельцу")
+    with db() as conn:
+        rows = conn.execute("""
+            SELECT a.id,a.user_id,a.message,a.status,a.admin_reply,a.created_at,a.resolved_at,
+                   u.name,u.surname,u.username,u.email
+            FROM appeals a JOIN users u ON u.id=a.user_id
+            ORDER BY CASE WHEN a.status='pending' THEN 0 ELSE 1 END,a.id DESC LIMIT 200
+        """).fetchall()
+    return {"ok": True, "items": [dict(row) for row in rows]}
+
+
+@app.post("/api/admin/appeals/{appeal_id}/resolve")
+def resolve_appeal(appeal_id: int, data: dict, user=Depends(current_user)):
+    if user["email"].lower() != ADMIN_EMAIL:
+        raise HTTPException(status_code=403, detail="Доступ только владельцу")
+    decision = str(data.get("decision", "")).strip().lower()
+    reply = str(data.get("reply", "")).strip()[:1000]
+    if decision not in ("unban", "reject"):
+        raise HTTPException(status_code=422, detail="Неизвестное решение")
+    with db() as conn:
+        appeal = conn.execute("SELECT * FROM appeals WHERE id=?", (appeal_id,)).fetchone()
+        if not appeal:
+            raise HTTPException(status_code=404, detail="Апелляция не найдена")
+        status = "approved" if decision == "unban" else "rejected"
+        conn.execute("UPDATE appeals SET status=?,admin_reply=?,resolved_at=? WHERE id=?",
+                     (status, reply, int(time.time()), appeal_id))
+        if decision == "unban":
+            conn.execute("UPDATE users SET is_banned=0,ban_reason='',ban_at=0 WHERE id=?", (appeal["user_id"],))
+    return {"ok": True, "status": status}
+
+
+@app.post("/api/admin/users/{user_id}/ban")
+def admin_ban_user(user_id: str, data: dict, user=Depends(current_user)):
+    if user["email"].lower() != ADMIN_EMAIL:
+        raise HTTPException(status_code=403, detail="Только владелец может блокировать аккаунты")
+    reason = str(data.get("reason", "")).strip()
+    banned = bool(data.get("banned", True))
+    if banned and not reason:
+        raise HTTPException(status_code=422, detail="Укажи причину блокировки")
+    if len(reason) > 1000:
+        raise HTTPException(status_code=422, detail="Причина слишком длинная")
+    if user_id.upper() == user["id"]:
+        raise HTTPException(status_code=400, detail="Нельзя заблокировать собственный аккаунт")
+    with db() as conn:
+        cur = conn.execute("UPDATE users SET is_banned=?,ban_reason=?,ban_at=? WHERE id=?",
+                           (int(banned), reason if banned else "", int(time.time()) if banned else 0, user_id.upper()))
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Пользователь не найден")
+    return {"ok": True, "is_banned": banned}
+
+
 @app.post("/api/messages/send")
 def send_message(data: SendMessage, user=Depends(current_user)):
     recipient_id = data.recipient_id.strip().upper()
@@ -577,9 +660,13 @@ def send_message(data: SendMessage, user=Depends(current_user)):
     if recipient_id == user["id"]:
         raise HTTPException(status_code=400, detail="Нельзя отправить сообщение самому себе")
     with db() as conn:
-        recipient = conn.execute("SELECT id FROM users WHERE id=?", (recipient_id,)).fetchone()
+        recipient = conn.execute("SELECT id,is_banned FROM users WHERE id=?", (recipient_id,)).fetchone()
         if not recipient:
             raise HTTPException(status_code=404, detail="Получатель не найден")
+        if bool(user["is_banned"]):
+            raise HTTPException(status_code=403, detail="Аккаунт заблокирован. Подай апелляцию в приложении.")
+        if bool(recipient["is_banned"]):
+            raise HTTPException(status_code=403, detail="Аккаунт получателя заблокирован")
         reply_to_id = data.reply_to_id
         if reply_to_id is not None:
             reply = conn.execute(
