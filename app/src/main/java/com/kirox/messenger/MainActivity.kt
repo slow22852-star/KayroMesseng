@@ -238,6 +238,7 @@ private fun KayroMessRoot() {
     var appealText by rememberSaveable { mutableStateOf("") }
     var appealInboxOpen by remember { mutableStateOf(false) }
     var appealItems by remember { mutableStateOf<JSONArray?>(null) }
+    var badgeInfo by remember { mutableStateOf("") }
     var subscriptionUntil by remember { mutableLongStateOf(0L) }
     var numberDialog by remember { mutableStateOf(false) }
     var callDemoOpen by remember { mutableStateOf(false) }
@@ -729,6 +730,12 @@ private fun KayroMessRoot() {
         onDismiss = { appealInboxOpen = false },
         onDecision = { id, decision -> scope.launch { try { KayroApi.resolveAppeal(authToken, id, decision); appealItems = KayroApi.adminAppeals(authToken).optJSONArray("items") ?: JSONArray(); Toast.makeText(context, if (decision == "unban") "Аккаунт разблокирован" else "Апелляция отклонена", Toast.LENGTH_SHORT).show() } catch (e: Exception) { Toast.makeText(context, e.message ?: "Не удалось обработать апелляцию", Toast.LENGTH_LONG).show() } } }
     )
+    if (badgeInfo.isNotBlank()) AlertDialog(
+        onDismissRequest = { badgeInfo = "" },
+        title = { Text("Подтверждённый статус") },
+        text = { Text(badgeInfo, color = Muted) },
+        confirmButton = { TextButton(onClick = { badgeInfo = "" }) { Text("Понятно") } }
+    )
     if (numberDialog) InternalNumberDialog(internalNumber, onDismiss = { numberDialog = false }, onChoose = { chosen ->
         scope.launch {
             try {
@@ -861,8 +868,9 @@ private fun ProfilePage(name: String, username: String, bio: String, avatar: Str
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (hasSubscription && avatarBitmap != null) Image(avatarBitmap, contentDescription = "Фото в нике Plus", modifier = Modifier.size(22.dp).clip(CircleShape), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
                 Text(name, fontSize = 19.sp, color = Ink, fontWeight = FontWeight.Bold)
-                if (developerBadge) BadgeMark("dev")
-                if (partnerBadge) BadgeMark("partner")
+                if (hasSubscription) Text("✦ PLUS", color = Color(0xFFC9B7FF), fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFF57458B).copy(alpha = 0.35f)).padding(horizontal = 6.dp, vertical = 3.dp))
+                if (developerBadge) Box(Modifier.clickable { badgeInfo = "Разработчик KayroMess. Значок подтверждает официальный статус разработчика проекта." }) { BadgeMark("dev") }
+                if (partnerBadge) Box(Modifier.clickable { badgeInfo = "Партнёр KayroMess. Значок подтверждает официальный статус партнёра проекта." }) { BadgeMark("partner") }
             }
             Text("@$username", color = Accent, fontSize = 13.sp)
             if (bio.isNotBlank()) Text(bio, color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 7.dp))
@@ -935,7 +943,7 @@ private fun UserProfilePage(user: JSONObject, online: Boolean, lastSeen: Long, i
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 if (user.optBoolean("has_subscription") && avatar != null) Image(avatar, contentDescription = "Фото в нике Plus", modifier = Modifier.size(22.dp).clip(CircleShape), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
                 Text(fullName, color = Ink, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-                if (user.optBoolean("has_subscription")) Text("PLUS", color = Color(0xFF168451), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                if (user.optBoolean("has_subscription")) Text("✦ PLUS", color = Color(0xFFC9B7FF), fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFF57458B).copy(alpha = 0.35f)).padding(horizontal = 6.dp, vertical = 3.dp))
                 if (user.optBoolean("developer_badge")) BadgeMark("dev")
                 if (user.optBoolean("partner_badge")) BadgeMark("partner")
             }
@@ -1091,7 +1099,7 @@ private fun AppealInboxDialog(items: JSONArray, onDismiss: () -> Unit, onDecisio
 @Composable
 private fun BadgeMark(type: String) {
     val isDev = type == "dev"
-    val tone = if (isDev) Color(0xFF3478F6) else Color(0xFF16A38B)
+    val tone = if (isDev) Color(0xFFD8B66A) else Color(0xFF4A9FE8)
     Canvas(Modifier.size(21.dp)) {
         val c = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height / 2f)
         val r = size.minDimension * 0.43f
