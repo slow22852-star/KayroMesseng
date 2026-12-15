@@ -283,7 +283,8 @@ private fun KayroMessRoot() {
             prefs.edit().putString("surname", currentProfile.optString("surname")).apply()
             if (currentProfile.optString("avatar").isNotBlank()) {
                 profileAvatar = currentProfile.optString("avatar")
-                prefs.edit().putString("avatar", profileAvatar).apply()
+                nicknamePhoto = currentProfile.optString("nickname_photo")
+                prefs.edit().putString("avatar", profileAvatar).putString("nickname_photo", nicknamePhoto).apply()
             }
         } catch (_: Exception) { }
         while (true) {
@@ -462,9 +463,10 @@ private fun KayroMessRoot() {
                 resized.compress(Bitmap.CompressFormat.JPEG, 72, output)
                 val encoded = "data:image/jpeg;base64," + Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
                 if (encoded.length > 180000) throw IllegalStateException("Выбери изображение меньшего размера")
+                KayroApi.updateProfile(authToken, profileName, prefs.getString("surname", "") ?: "", profileUsername, profileAvatar, encoded)
                 nicknamePhoto = encoded
                 prefs.edit().putString("nickname_photo", encoded).apply()
-                Toast.makeText(context, "Фото возле ника сохранено", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Фото возле ника сохранено для профиля", Toast.LENGTH_SHORT).show()
             } catch (e: Exception) { Toast.makeText(context, e.message ?: "Не удалось сохранить фото", Toast.LENGTH_LONG).show() }
         }
     }
@@ -792,7 +794,7 @@ private fun KayroMessRoot() {
         prefs.edit().putString("name", n).putString("username", profileUsername).putString("bio", b).apply()
         profileEdit = false
         scope.launch {
-            try { KayroApi.updateProfile(authToken, n, prefs.getString("surname", "") ?: "", profileUsername, profileAvatar); Toast.makeText(context, "Профиль обновлён", Toast.LENGTH_SHORT).show() }
+            try { KayroApi.updateProfile(authToken, n, prefs.getString("surname", "") ?: "", profileUsername, profileAvatar, nicknamePhoto); Toast.makeText(context, "Профиль обновлён", Toast.LENGTH_SHORT).show() }
             catch (e: Exception) { Toast.makeText(context, e.message ?: "Не удалось обновить профиль на сервере", Toast.LENGTH_LONG).show() }
         }
     }
