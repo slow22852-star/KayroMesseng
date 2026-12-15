@@ -701,6 +701,34 @@ private fun KayroMessRoot() {
         dismissButton = { TextButton(onClick = { badgeManagerOpen = false }) { Text("Закрыть") } }
     )
 
+    if (banDialogOpen && isAdmin && openedUser != null) AlertDialog(
+        onDismissRequest = { banDialogOpen = false; banReasonInput = "" },
+        title = { Text("Заблокировать аккаунт") },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Text("Пользователь: @" + openedUser!!.optString("username"), color = Muted, fontSize = 12.sp)
+            OutlinedTextField(value = banReasonInput, onValueChange = { banReasonInput = it.take(1000) }, modifier = Modifier.fillMaxWidth(), label = { Text("Причина блокировки") }, minLines = 3)
+        } },
+        confirmButton = { Button(enabled = banReasonInput.isNotBlank(), onClick = {
+            val target = openedUser?.optString("id").orEmpty()
+            scope.launch { try { KayroApi.banUser(authToken, target, banReasonInput.trim()); banDialogOpen = false; showUserProfile = false; Toast.makeText(context, "Аккаунт заблокирован", Toast.LENGTH_SHORT).show() } catch (e: Exception) { Toast.makeText(context, e.message ?: "Не удалось заблокировать аккаунт", Toast.LENGTH_LONG).show() } }
+        }) { Text("Заблокировать") } },
+        dismissButton = { TextButton(onClick = { banDialogOpen = false; banReasonInput = "" }) { Text("Отмена") } }
+    )
+    if (appealDialogOpen) AlertDialog(
+        onDismissRequest = { appealDialogOpen = false },
+        title = { Text("Апелляция") },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Опиши, почему блокировку нужно пересмотреть. Обращение поступит владельцу KayroMess.", color = Muted, fontSize = 12.sp)
+            OutlinedTextField(value = appealText, onValueChange = { appealText = it.take(2000) }, modifier = Modifier.fillMaxWidth(), minLines = 4, label = { Text("Текст апелляции") })
+        } },
+        confirmButton = { Button(enabled = appealText.isNotBlank(), onClick = { scope.launch { try { KayroApi.submitAppeal(authToken, appealText.trim()); appealDialogOpen = false; appealText = ""; Toast.makeText(context, "Апелляция отправлена владельцу", Toast.LENGTH_LONG).show() } catch (e: Exception) { Toast.makeText(context, e.message ?: "Не удалось отправить апелляцию", Toast.LENGTH_LONG).show() } } }) { Text("Отправить") } },
+        dismissButton = { TextButton(onClick = { appealDialogOpen = false }) { Text("Отмена") } }
+    )
+    if (appealInboxOpen && isAdmin) AppealInboxDialog(
+        items = appealItems ?: JSONArray(),
+        onDismiss = { appealInboxOpen = false },
+        onDecision = { id, decision -> scope.launch { try { KayroApi.resolveAppeal(authToken, id, decision); appealItems = KayroApi.adminAppeals(authToken).optJSONArray("items") ?: JSONArray(); Toast.makeText(context, if (decision == "unban") "Аккаунт разблокирован" else "Апелляция отклонена", Toast.LENGTH_SHORT).show() } catch (e: Exception) { Toast.makeText(context, e.message ?: "Не удалось обработать апелляцию", Toast.LENGTH_LONG).show() } } }
+    )
     if (numberDialog) InternalNumberDialog(internalNumber, onDismiss = { numberDialog = false }, onChoose = { chosen ->
         scope.launch {
             try {
