@@ -95,7 +95,7 @@ import java.util.Date
 import java.net.URL
 import java.util.Locale
 
-private var darkPalette by mutableStateOf(false)
+private var darkPalette by mutableStateOf(true)
 private val Ink get() = if (darkPalette) Color(0xFFF3F4F8) else Color(0xFF20242C)
 private val Muted get() = if (darkPalette) Color(0xFFA3A9B5) else Color(0xFF858B96)
 private val Line get() = if (darkPalette) Color(0xFF303744) else Color(0xFFE9EBEF)
@@ -150,7 +150,7 @@ data class KMChat(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        darkPalette = getSharedPreferences("kayromess_v2", Context.MODE_PRIVATE).getBoolean("dark_theme", false)
+        darkPalette = getSharedPreferences("kayromess_v2", Context.MODE_PRIVATE).getBoolean("dark_theme", true)
         val bars = if (darkPalette) AndroidColor.rgb(17, 23, 34) else AndroidColor.rgb(247, 248, 250)
         window.statusBarColor = bars
         window.navigationBarColor = bars
@@ -230,6 +230,14 @@ private fun KayroMessRoot() {
     var lastTypingSentAt by remember { mutableLongStateOf(0L) }
     var internalNumber by rememberSaveable { mutableStateOf("") }
     var hasSubscription by remember { mutableStateOf(false) }
+    var accountBanned by remember { mutableStateOf(false) }
+    var accountBanReason by remember { mutableStateOf("") }
+    var banDialogOpen by remember { mutableStateOf(false) }
+    var banReasonInput by rememberSaveable { mutableStateOf("") }
+    var appealDialogOpen by remember { mutableStateOf(false) }
+    var appealText by rememberSaveable { mutableStateOf("") }
+    var appealInboxOpen by remember { mutableStateOf(false) }
+    var appealItems by remember { mutableStateOf<JSONArray?>(null) }
     var subscriptionUntil by remember { mutableLongStateOf(0L) }
     var numberDialog by remember { mutableStateOf(false) }
     var callDemoOpen by remember { mutableStateOf(false) }
@@ -264,6 +272,8 @@ private fun KayroMessRoot() {
             isAdmin = currentProfile.optBoolean("is_admin")
             internalNumber = currentProfile.optString("internal_number")
             hasSubscription = currentProfile.optBoolean("has_subscription") || isAdmin
+            accountBanned = currentProfile.optBoolean("is_banned")
+            accountBanReason = currentProfile.optString("ban_reason")
             subscriptionUntil = currentProfile.optLong("subscription_until")
             appLanguage = prefs.getString("language", "ru") ?: "ru"
             prefs.edit().putBoolean("is_admin", isAdmin).apply()
@@ -459,9 +469,11 @@ private fun KayroMessRoot() {
 
     MaterialTheme(colorScheme = if (darkPalette) darkColorScheme(primary = Accent, background = Page, surface = SurfaceWhite, onSurface = Ink, onBackground = Ink) else lightColorScheme(primary = Accent, onPrimary = Color.White, background = Page, surface = SurfaceWhite, onSurface = Ink, onBackground = Ink, outline = Line, secondary = Muted)) {
         Surface(Modifier.fillMaxSize(), color = Page) {
-            if (active != null) {
+            if (accountBanned) {
+                BlockedAccountPage(accountBanReason, onAppeal = { appealDialogOpen = true })
+            } else if (active != null) {
                 if (showUserProfile && openedUser != null) {
-                    UserProfilePage(openedUser!!, openedUserOnline, openedUserLastSeen) { showUserProfile = false }
+                    UserProfilePage(openedUser!!, openedUserOnline, openedUserLastSeen, isAdmin, onModerate = { banDialogOpen = true }) { showUserProfile = false }
                 } else ChatPage(
                     chat = active, draft = draft, replyToId = replyToId, deletingMessageId = deletingMessageId, peerOnline = peerOnline, peerTyping = peerTyping,
                     onDraft = {
@@ -552,6 +564,7 @@ private fun KayroMessRoot() {
                                 "Профиль" -> ProfilePage(
                                     profileName, profileUsername, profileBio, profileAvatar, userId, isAdmin, serverConnected,
                                     developerBadge, partnerBadge, internalNumber, hasSubscription, appLanguage,
+                    onAppeals = { scope.launch { try { appealItems = KayroApi.adminAppeals(authToken).optJSONArray("items") ?: JSONArray(); appealInboxOpen = true } catch (e: Exception) { Toast.makeText(context, e.message ?: "Не удалось загрузить апелляции", Toast.LENGTH_LONG).show() } } },
                                     onCopyId = { clipboard.setText(AnnotatedString(userId)) },
                                     onEdit = { profileEdit = true },
                                     onAvatarClick = { avatarPicker.launch("image/*") },
@@ -800,7 +813,7 @@ private fun ContactsPage(contacts: List<KMChat>, onOpen: (KMChat) -> Unit, onAdd
 }
 
 @Composable
-private fun ProfilePage(name: String, username: String, bio: String, avatar: String, userId: String, isAdmin: Boolean, serverConnected: Boolean, developerBadge: Boolean, partnerBadge: Boolean, internalNumber: String, hasSubscription: Boolean, language: String, onCopyId: () -> Unit, onEdit: () -> Unit, onAvatarClick: () -> Unit, onShowNumber: () -> Unit, onPublishNews: () -> Unit, onManageBadges: () -> Unit, onOptionClick: (String) -> Unit) {
+private fun ProfilePage(name: String, username: String, bio: String, avatar: String, userId: String, isAdmin: Boolean, serverConnected: Boolean, developerBadge: Boolean, partnerBadge: Boolean, internalNumber: String, hasSubscription: Boolean, language: String, onCopyId: () -> Unit, onEdit: () -> Unit, onAvatarClick: () -> Unit, onShowNumber: () -> Unit, onPublishNews: () -> Unit, onManageBadges: () -> Unit, onAppeals: () -> Unit, onOptionClick: (String) -> Unit) {
     val avatarBitmap = remember(avatar) { decodeAvatar(avatar) }
     Column(Modifier.fillMaxSize().background(Page).verticalScroll(rememberScrollState())) {
         Text(localized("Профиль"), Modifier.padding(start = 20.dp, top = 22.dp, bottom = 18.dp), fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Ink)
@@ -873,7 +886,7 @@ private fun ProfilePage(name: String, username: String, bio: String, avatar: Str
 
 
 @Composable
-private fun UserProfilePage(user: JSONObject, online: Boolean, lastSeen: Long, onBack: () -> Unit) {
+private fun UserProfilePage(user: JSONObject, online: Boolean, lastSeen: Long, isAdmin: Boolean, onModerate: () -> Unit, onBack: () -> Unit) {
     val avatar = remember(user.optString("avatar")) { decodeAvatar(user.optString("avatar")) }
     val fullName = listOf(user.optString("name"), user.optString("surname")).filter { it.isNotBlank() }.joinToString(" ").ifBlank { "Пользователь" }
     val status = if (online) "В сети" else if (lastSeen > 0) "Был(а) в сети " + SimpleDateFormat("dd.MM.yyyy в HH:mm", Locale.getDefault()).format(Date(lastSeen * 1000L)) else "Время посещения неизвестно"
@@ -881,6 +894,8 @@ private fun UserProfilePage(user: JSONObject, online: Boolean, lastSeen: Long, o
         Row(Modifier.fillMaxWidth().background(SurfaceWhite).padding(horizontal = 16.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("‹", Modifier.clickable { onBack() }.padding(horizontal = 8.dp), color = Ink, fontSize = 30.sp)
             Text("Профиль", color = Ink, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.weight(1f))
+            if (isAdmin && user.optString("id").isNotBlank()) TextButton(onClick = onModerate) { Text("⋯", fontSize = 25.sp, color = Ink) }
         }
         Column(Modifier.fillMaxWidth().background(SurfaceWhite).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.size(104.dp), Alignment.BottomEnd) {
