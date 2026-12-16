@@ -137,7 +137,8 @@ data class KMMessage(
     val replyPreview: String = "",
     val read: Boolean = false,
     val caption: String = "",
-    val animateText: Boolean = false
+    val animateText: Boolean = false,
+    val giftKey: String = ""
 )
 
 data class KMChat(
@@ -370,7 +371,8 @@ private fun KayroMessRoot() {
                             read = item.optLong("read_at") > 0,
                             mediaUri = if (item.optString("media_url").isNotBlank()) KayroApi.absoluteMediaUrl(item.optString("media_url")) else "",
                             mediaType = item.optString("media_type"),
-                            caption = item.optString("caption"))
+                            caption = item.optString("caption"),
+                            giftKey = item.optString("gift_key"))
                     }
                     val current = chats.firstOrNull { it.id == selected.id }
                     if (current != null) {
@@ -1775,6 +1777,15 @@ private fun MessageBubble(message: KMMessage, highlighted: Boolean, onTap: () ->
                 "video" -> MediaVideo(message.mediaUri)
                 "audio" -> AudioMessagePlayer(message.mediaUri)
                 "sticker" -> Box(Modifier.fillMaxWidth().padding(vertical = 10.dp), Alignment.Center) { Text(message.text, color = Accent, fontSize = 26.sp, fontWeight = FontWeight.Bold) }
+            }
+            if (message.giftKey.isNotBlank()) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    GiftArtwork(message.giftKey, Modifier.size(68.dp))
+                    Column(Modifier.padding(start = 10.dp)) {
+                        Text("Коллекционный подарок", color = if (message.mine) Color(0xFF5D4A9A) else Color(0xFFD4C8FF), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                        Text(message.text.removePrefix("Подарок: "), color = if (message.mine) Color(0xFF17171A) else Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
             }
             if (message.caption.isNotBlank()) Text(message.caption, color = if (message.mine) Color(0xFF222226) else Color.White, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp))
             if (message.text.isNotBlank() && message.mediaType != "sticker") {
