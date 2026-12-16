@@ -164,15 +164,16 @@ private class AuthApiException(message: String, val suggestions: List<String>) :
 
 @Composable
 internal fun AuthFlowScreen(onAuthenticated: (String, String, String, String, String, Boolean) -> Unit) {
-    var stage by remember { mutableStateOf("email") }
-    var email by remember { mutableStateOf("") }
-    var code by remember { mutableStateOf("") }
-    var verificationToken by remember { mutableStateOf("") }
-    var name by remember { mutableStateOf("") }
-    var surname by remember { mutableStateOf("") }
-    var username by remember { mutableStateOf("") }
-    var avatar by remember { mutableStateOf("avatar_0") }
-    var error by remember { mutableStateOf("") }
+    var stage by rememberSaveable { mutableStateOf("intro") }
+    var introPage by rememberSaveable { mutableIntStateOf(0) }
+    var email by rememberSaveable { mutableStateOf("") }
+    var code by rememberSaveable { mutableStateOf("") }
+    var verificationToken by rememberSaveable { mutableStateOf("") }
+    var name by rememberSaveable { mutableStateOf("") }
+    var surname by rememberSaveable { mutableStateOf("") }
+    var username by rememberSaveable { mutableStateOf("") }
+    var avatar by rememberSaveable { mutableStateOf("avatar_0") }
+    var error by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var suggestions by remember { mutableStateOf(emptyList<String>()) }
     val scope = rememberCoroutineScope()
@@ -191,44 +192,149 @@ internal fun AuthFlowScreen(onAuthenticated: (String, String, String, String, St
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF0D1420), AuthBase, Color(0xFF17233A))))) {
-        Column(Modifier.fillMaxSize().padding(horizontal = 26.dp).padding(top = 34.dp, bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.size(76.dp).clip(RoundedCornerShape(25.dp)).background(Brush.linearGradient(listOf(Color(0xFF8493FF), Color(0xFF4F60C8)))), Alignment.Center) {
-                Text("K", color = Color.White, fontSize = 42.sp, fontWeight = FontWeight.Black)
-            }
-            Spacer(Modifier.height(15.dp))
-            Text("KayroMess", color = Color.White, fontSize = 29.sp, fontWeight = FontWeight.Bold)
-            Text("Общение начинается здесь", color = Color(0xFF9CAAC0), fontSize = 13.sp)
-            Spacer(Modifier.height(34.dp))
+    val bg = Color(0xFF08090D)
+    val panel = Color(0xFF191A20)
+    val muted = Color(0xFF9B9DA7)
+    val white = Color(0xFFF7F7FA)
+    val accent = Color(0xFFBFC0C5)
+
+    Box(
+        Modifier.fillMaxSize().background(
+            Brush.radialGradient(
+                colors = listOf(Color(0xFF34343A), Color(0xFF17181D), bg),
+                radius = 1150f
+            )
+        )
+    ) {
+        Column(
+            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
+                .padding(horizontal = 24.dp, vertical = 18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                listOf("email", "code", "profile", "avatar").forEachIndexed { index, key ->
-                    val active = listOf("email", "code", "profile", "avatar").indexOf(stage) >= index
-                    Box(Modifier.weight(1f).height(3.dp).padding(horizontal = 3.dp).clip(CircleShape).background(if (active) AuthAccent else Color(0xFF354155)))
-                }
+                Text("K A Y R O M E S S", color = Color(0xFFB9BAC0), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
             }
-            Spacer(Modifier.height(24.dp))
-            AnimatedContent(targetState = stage, transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(150)) }, label = "auth-stage") { current ->
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(AuthPanel).border(1.dp, Color(0xFF334158), RoundedCornerShape(26.dp)).padding(22.dp)) {
-                    when (current) {
-                        "email" -> {
-                            Text("Добро пожаловать", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-                            Spacer(Modifier.height(8.dp))
-                            Text("Введите почту. Мы отправим на неё одноразовый код для входа.", color = Color(0xFFAAB5C6), fontSize = 14.sp)
+            Spacer(Modifier.height(26.dp))
+            Box(
+                Modifier.size(66.dp).clip(RoundedCornerShape(22.dp))
+                    .background(Brush.linearGradient(listOf(Color(0xFF777982), Color(0xFF34353C))))
+                    .border(1.dp, Color(0xFF777982), RoundedCornerShape(22.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("K", color = Color.White, fontSize = 37.sp, fontWeight = FontWeight.Black)
+            }
+            Spacer(Modifier.height(12.dp))
+            Text("KayroMess", color = white, fontSize = 29.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
+            Text("Оставайся на связи", color = muted, fontSize = 13.sp)
+            Spacer(Modifier.height(26.dp))
+
+            AnimatedContent(
+                targetState = stage,
+                transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(180)) },
+                label = "kayromess-auth"
+            ) { current ->
+                when (current) {
+                    "intro" -> {
+                        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                repeat(3) { index ->
+                                    Box(
+                                        Modifier.weight(1f).height(3.dp).clip(CircleShape)
+                                            .background(if (index <= introPage) Color.White else Color(0xFF45464D))
+                                    )
+                                }
+                            }
                             Spacer(Modifier.height(22.dp))
-                            AuthField(email, { email = it; error = "" }, "Электронная почта", KeyboardType.Email)
-                            Spacer(Modifier.height(16.dp))
+                            Surface(
+                                modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+                                shape = RoundedCornerShape(30.dp),
+                                color = Color(0xFF24252B).copy(alpha = 0.72f),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.13f))
+                            ) {
+                                Column(
+                                    Modifier.fillMaxWidth().padding(horizontal = 25.dp, vertical = 30.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    Box(
+                                        Modifier.size(78.dp).clip(CircleShape)
+                                            .background(Brush.radialGradient(listOf(Color(0xFF777982), Color(0xFF28292F)))),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        when (introPage) {
+                                            0 -> Text("@", color = white, fontSize = 40.sp, fontWeight = FontWeight.Light)
+                                            1 -> Text("K", color = white, fontSize = 38.sp, fontWeight = FontWeight.Bold)
+                                            else -> Text("✦", color = white, fontSize = 36.sp)
+                                        }
+                                    }
+                                    Spacer(Modifier.height(24.dp))
+                                    Text(
+                                        when (introPage) {
+                                            0 -> "Твой @username"
+                                            1 -> "Добро пожаловать\nв KayroMess"
+                                            else -> "Общение без границ"
+                                        },
+                                        color = white, fontSize = 25.sp, lineHeight = 31.sp,
+                                        fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                    )
+                                    Spacer(Modifier.height(12.dp))
+                                    Text(
+                                        when (introPage) {
+                                            0 -> "Придумай уникальное имя — по нему друзья смогут найти тебя и написать."
+                                            1 -> "Мессенджер, в котором легко оставаться на связи с теми, кто тебе важен."
+                                            else -> "Личные сообщения, фото, видео и голосовые — всё в одном месте."
+                                        },
+                                        color = muted, fontSize = 14.sp, lineHeight = 21.sp,
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(22.dp))
+                            AuthButton(
+                                if (introPage == 2) "Создать аккаунт" else "Далее",
+                                false, true
+                            ) {
+                                if (introPage < 2) introPage++ else stage = "email"
+                            }
+                            TextButton(
+                                onClick = { stage = "email"; error = "" },
+                                modifier = Modifier.padding(top = 5.dp)
+                            ) {
+                                Text(
+                                    if (introPage == 0) "У меня уже есть аккаунт" else "Пропустить",
+                                    color = Color(0xFFD0D1D5), fontSize = 13.sp
+                                )
+                            }
+                        }
+                    }
+                    "email" -> {
+                        Column(Modifier.fillMaxWidth()) {
+                            AuthBackButton { stage = "intro"; error = "" }
+                            Spacer(Modifier.height(24.dp))
+                            Text("Вход", color = white, fontSize = 29.sp, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.height(8.dp))
+                            Text("Введи электронную почту. Мы отправим одноразовый код для входа или регистрации.", color = muted, fontSize = 14.sp, lineHeight = 21.sp)
+                            Spacer(Modifier.height(26.dp))
+                            GlassAuthField(email, { email = it; error = "" }, "Электронная почта", KeyboardType.Email)
+                            Spacer(Modifier.height(22.dp))
                             AuthButton("Получить код", busy, email.contains("@") && email.contains(".")) {
                                 runRequest { KayroApi.requestCode(email.trim()); stage = "code" }
                             }
+                            Spacer(Modifier.height(12.dp))
+                            Text("Продолжая, ты соглашаешься с правилами KayroMess.", color = Color(0xFF777982), fontSize = 11.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth())
                         }
-                        "code" -> {
-                            Text("Проверьте почту", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                    }
+                    "code" -> {
+                        Column(Modifier.fillMaxWidth()) {
+                            AuthBackButton { stage = "email"; code = ""; error = "" }
+                            Spacer(Modifier.height(24.dp))
+                            Text("Проверь почту", color = white, fontSize = 28.sp, fontWeight = FontWeight.Bold)
                             Spacer(Modifier.height(8.dp))
-                            Text("Код из 6 цифр отправлен на $email", color = Color(0xFFAAB5C6), fontSize = 14.sp)
-                            Spacer(Modifier.height(22.dp))
-                            AuthField(code, { code = it.filter(Char::isDigit).take(6); error = "" }, "Код подтверждения", KeyboardType.Number)
-                            Spacer(Modifier.height(16.dp))
-                            AuthButton("Подтвердить", busy, code.length == 6) {
+                            Text("Код из 6 цифр отправлен на $email", color = muted, fontSize = 14.sp)
+                            Spacer(Modifier.height(24.dp))
+                            GlassAuthField(code, { code = it.filter(Char::isDigit).take(6); error = "" }, "Код подтверждения", KeyboardType.Number)
+                            Spacer(Modifier.height(18.dp))
+                            AuthButton("Продолжить", busy, code.length == 6) {
                                 runRequest {
                                     val result = KayroApi.verifyCode(email.trim(), code)
                                     if (result.optBoolean("needs_profile")) {
@@ -240,48 +346,60 @@ internal fun AuthFlowScreen(onAuthenticated: (String, String, String, String, St
                                     }
                                 }
                             }
-                            TextButton(onClick = { stage = "email"; code = ""; error = "" }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Изменить почту", color = AuthAccent) }
+                            TextButton(onClick = { stage = "email"; code = ""; error = "" }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                                Text("Изменить почту", color = Color(0xFFBFC0C5))
+                            }
                         }
-                        "profile" -> {
-                            Text("Создаём профиль", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-                            Spacer(Modifier.height(8.dp))
-                            Text("Имя обязательно. Фамилию можно не указывать.", color = Color(0xFFAAB5C6), fontSize = 14.sp)
-                            Spacer(Modifier.height(18.dp))
-                            AuthField(name, { name = it.take(40); error = "" }, "Имя")
+                    }
+                    "profile" -> {
+                        Column(Modifier.fillMaxWidth()) {
+                            AuthBackButton { stage = "code"; error = "" }
+                            Spacer(Modifier.height(24.dp))
+                            Text("Создать профиль", color = white, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+                            Text("Так тебя будут видеть другие пользователи.", color = muted, fontSize = 14.sp, modifier = Modifier.padding(top = 7.dp, bottom = 22.dp))
+                            GlassAuthField(name, { name = it.take(40); error = "" }, "Имя")
                             Spacer(Modifier.height(10.dp))
-                            AuthField(surname, { surname = it.take(50) }, "Фамилия (необязательно)")
+                            GlassAuthField(surname, { surname = it.take(50) }, "Фамилия (необязательно)")
                             Spacer(Modifier.height(10.dp))
-                            AuthField(username, { username = it.filter { ch -> ch in 'a'..'z' || ch in 'A'..'Z' || ch in '0'..'9' || ch == '_' }.take(20); suggestions = emptyList(); error = "" }, "Username — от 4 символов", KeyboardType.Ascii)
-                            Text("Только латинские буквы, цифры и _", color = Color(0xFF8998AD), fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
+                            GlassAuthField(username, { username = it.filter { ch -> ch in 'a'..'z' || ch in 'A'..'Z' || ch in '0'..'9' || ch == '_' }.take(20); suggestions = emptyList(); error = "" }, "@username", KeyboardType.Ascii)
+                            Text("Латинские буквы, цифры и _", color = Color(0xFF85868D), fontSize = 11.sp, modifier = Modifier.padding(top = 7.dp))
                             if (suggestions.isNotEmpty()) {
-                                Text("Свободные варианты:", color = Color(0xFFAAB5C6), fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("Свободные варианты", color = muted, fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                                     suggestions.take(3).forEach { option ->
-                                        Surface(color = Color(0xFF303E57), shape = RoundedCornerShape(10.dp), modifier = Modifier.clickable { username = option; suggestions = emptyList(); error = "" }) {
-                                            Text("@$option", color = Color.White, modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp), fontSize = 12.sp)
+                                        Surface(color = Color(0xFF33343A), shape = RoundedCornerShape(12.dp), modifier = Modifier.clickable { username = option; suggestions = emptyList(); error = "" }) {
+                                            Text("@$option", color = white, modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp), fontSize = 12.sp)
                                         }
                                     }
                                 }
                             }
-                            Spacer(Modifier.height(16.dp))
+                            Spacer(Modifier.height(22.dp))
                             AuthButton("Далее", busy, name.isNotBlank() && username.length >= 4) { stage = "avatar"; error = "" }
                         }
-                        else -> {
-                            Text("Выберите аватар", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-                            Spacer(Modifier.height(8.dp))
-                            Text("Его можно будет изменить в профиле.", color = Color(0xFFAAB5C6), fontSize = 14.sp)
-                            Spacer(Modifier.height(22.dp))
+                    }
+                    else -> {
+                        Column(Modifier.fillMaxWidth()) {
+                            AuthBackButton { stage = "profile" }
+                            Spacer(Modifier.height(24.dp))
+                            Text("Выбери аватар", color = white, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+                            Text("Его можно будет изменить позже.", color = muted, fontSize = 14.sp, modifier = Modifier.padding(top = 7.dp, bottom = 22.dp))
                             avatarColors.forEachIndexed { index, color ->
                                 if (index % 3 == 0) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     for (j in index until minOf(index + 3, avatarColors.size)) {
                                         val selected = avatar == "avatar_$j"
-                                        Box(Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(18.dp)).background(Color(avatarColors[j])).border(if (selected) 3.dp else 0.dp, Color.White, RoundedCornerShape(18.dp)).clickable { avatar = "avatar_$j" }, Alignment.Center) {
+                                        Box(
+                                            Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(22.dp))
+                                                .background(Color(avatarColors[j]))
+                                                .border(if (selected) 2.dp else 0.dp, Color.White, RoundedCornerShape(22.dp))
+                                                .clickable { avatar = "avatar_$j" },
+                                            Alignment.Center
+                                        ) {
                                             Text(name.take(1).uppercase().ifBlank { "K" }, color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
                                         }
                                     }
                                 }
                             }
-                            Spacer(Modifier.height(18.dp))
+                            Spacer(Modifier.height(22.dp))
                             AuthButton("Завершить регистрацию", busy, true) {
                                 runRequest {
                                     val result = KayroApi.register(verificationToken, name.trim(), surname.trim(), username.trim(), avatar)
@@ -289,26 +407,59 @@ internal fun AuthFlowScreen(onAuthenticated: (String, String, String, String, St
                                     onAuthenticated(result.optString("token"), user.optString("id"), user.optString("name"), user.optString("username"), user.optString("avatar"), user.optBoolean("is_admin"))
                                 }
                             }
-                            TextButton(onClick = { stage = "profile" }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Назад", color = AuthAccent) }
                         }
                     }
                 }
             }
+
             if (busy) {
-                Spacer(Modifier.height(20.dp))
-                LinearProgressIndicator(Modifier.fillMaxWidth(), color = AuthAccent, trackColor = Color(0xFF344157))
-                Text("Защищённое соединение…", color = Color(0xFF9CAAC0), fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+                Spacer(Modifier.height(16.dp))
+                LinearProgressIndicator(Modifier.fillMaxWidth(), color = Color.White, trackColor = Color(0xFF45464D))
+                Text("Подключаемся к KayroMess…", color = muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
             }
             if (error.isNotBlank()) {
                 Spacer(Modifier.height(14.dp))
-                Text(error, color = Color(0xFFFF9A9A), fontSize = 12.sp)
+                Surface(color = Color(0xFF482B30).copy(alpha = 0.75f), shape = RoundedCornerShape(14.dp)) {
+                    Text(error, color = Color(0xFFFFB8BE), fontSize = 12.sp, modifier = Modifier.padding(12.dp))
+                }
             }
             Spacer(Modifier.weight(1f))
-            Text("KayroMess • защищённый вход по почте", color = Color(0xFF78879D), fontSize = 11.sp)
+            Text("KAYROMESS  •  PRIVATE MESSAGING", color = Color(0xFF6D6F77), fontSize = 10.sp, letterSpacing = 1.2.sp)
         }
     }
 }
 
+@Composable
+private fun AuthBackButton(onClick: () -> Unit) {
+    Surface(
+        modifier = Modifier.size(42.dp).clickable(onClick = onClick),
+        shape = CircleShape,
+        color = Color.White.copy(alpha = 0.10f),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.12f))
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text("‹", color = Color.White, fontSize = 30.sp, lineHeight = 30.sp)
+        }
+    }
+}
+
+@Composable
+private fun GlassAuthField(value: String, onValueChange: (String) -> Unit, label: String, keyboard: KeyboardType = KeyboardType.Text) {
+    OutlinedTextField(
+        value = value, onValueChange = onValueChange, modifier = Modifier.fillMaxWidth(),
+        label = { Text(label) }, singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = keyboard),
+        shape = RoundedCornerShape(20.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedTextColor = Color.White, unfocusedTextColor = Color.White,
+            focusedBorderColor = Color(0xFFD9D9DE), unfocusedBorderColor = Color.White.copy(alpha = 0.16f),
+            focusedLabelColor = Color.White, unfocusedLabelColor = Color(0xFF9B9DA7),
+            cursorColor = Color.White,
+            focusedContainerColor = Color.White.copy(alpha = 0.11f),
+            unfocusedContainerColor = Color.White.copy(alpha = 0.08f)
+        )
+    )
+}
 @Composable
 private fun AuthField(value: String, onValueChange: (String) -> Unit, label: String, keyboard: KeyboardType = KeyboardType.Text) {
     OutlinedTextField(
