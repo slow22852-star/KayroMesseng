@@ -136,6 +136,9 @@ def init_db() -> None:
             "ALTER TABLE users ADD COLUMN is_banned INTEGER NOT NULL DEFAULT 0",
             "ALTER TABLE users ADD COLUMN ban_reason TEXT NOT NULL DEFAULT ''",
             "ALTER TABLE users ADD COLUMN ban_at INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE users ADD COLUMN grims INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE messages ADD COLUMN gift_id INTEGER",
+            "ALTER TABLE messages ADD COLUMN gift_key TEXT NOT NULL DEFAULT ''",
         ):
             try:
                 conn.execute(statement)
@@ -150,6 +153,17 @@ def init_db() -> None:
                     conn.execute("UPDATE users SET internal_number=? WHERE id=?", (number, row["id"]))
                     break
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_internal_number ON users(internal_number)")
+        conn.executescript("""
+        CREATE TABLE IF NOT EXISTS gift_catalog (gift_key TEXT PRIMARY KEY,title TEXT NOT NULL,description TEXT NOT NULL,price INTEGER NOT NULL,art_key TEXT NOT NULL,animation_key TEXT NOT NULL,active INTEGER NOT NULL DEFAULT 1);
+        CREATE TABLE IF NOT EXISTS user_gifts (id INTEGER PRIMARY KEY AUTOINCREMENT,owner_id TEXT NOT NULL,sender_id TEXT NOT NULL,gift_key TEXT NOT NULL,paid_price INTEGER NOT NULL,hidden INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'owned',created_at INTEGER NOT NULL,sold_at INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS grims_transactions (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id TEXT NOT NULL,delta INTEGER NOT NULL,reason TEXT NOT NULL,reference_id INTEGER NOT NULL DEFAULT 0,created_at INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS collectible_usernames (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id TEXT NOT NULL,username TEXT NOT NULL COLLATE NOCASE UNIQUE,purchased_at INTEGER NOT NULL,price INTEGER NOT NULL DEFAULT 100);
+        CREATE TABLE IF NOT EXISTS notifications (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id TEXT NOT NULL,kind TEXT NOT NULL,title TEXT NOT NULL,body TEXT NOT NULL,payload TEXT NOT NULL DEFAULT '{}',created_at INTEGER NOT NULL,read_at INTEGER NOT NULL DEFAULT 0);
+        CREATE INDEX IF NOT EXISTS idx_user_gifts_owner ON user_gifts(owner_id,status,hidden);
+        CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id,id DESC);
+        """)
+        conn.execute("INSERT OR IGNORE INTO gift_catalog(gift_key,title,description,price,art_key,animation_key) VALUES(?,?,?,?,?,?)",("plush","Плюшевый","Мягкий коллекционный спутник KayroMess.",250,"plush_bear","soft_reveal"))
+        conn.execute("INSERT OR IGNORE INTO gift_catalog(gift_key,title,description,price,art_key,animation_key) VALUES(?,?,?,?,?,?)",("cool","Крутой","Коллекционный предмет с выразительным характером.",600,"cool_orbit","orbit_reveal"))
 
 
 @app.on_event("startup")
@@ -234,6 +248,8 @@ def user_json(user: sqlite3.Row) -> dict[str, Any]:
         "is_admin": user["email"].lower() == ADMIN_EMAIL,
         "is_banned": bool(user["is_banned"]) if "is_banned" in user.keys() else False,
         "ban_reason": user["ban_reason"] if "ban_reason" in user.keys() else "",
+        "grims": int(user["grims"] or 0) if "grims" in user.keys() else 0,
+        "collectible_usernames": [],
     }
 
 
@@ -252,6 +268,8 @@ def public_user_json(user: sqlite3.Row) -> dict[str, Any]:
         "has_subscription": user["email"].lower() == ADMIN_EMAIL or int(user["subscription_until"] or 0) > int(time.time()),
         "is_banned": bool(user["is_banned"]) if "is_banned" in user.keys() else False,
         "ban_reason": user["ban_reason"] if "ban_reason" in user.keys() else "",
+        "grims": int(user["grims"] or 0) if "grims" in user.keys() else 0,
+        "collectible_usernames": [],
     }
 
 
@@ -448,7 +466,11 @@ def user_by_number(number: str, user=Depends(current_user)):
         found = conn.execute("SELECT * FROM users WHERE internal_number=?", (number,)).fetchone()
     if not found:
         raise HTTPException(status_code=404, detail="Аккаунт с таким внутренним номером не найден")
-    return {"ok": True, "user": public_user_json(found)}
+    result = public_user_json(found)
+    with db() as conn:
+        names = conn.execute("SELECT username FROM collectible_usernames WHERE user_id=? ORDER BY purchased_at", (found["id"],)).fetchall()
+    result["collectible_usernames"] = [row["username"] for row in names]
+    return {"ok": True, "user": result}
 
 @app.get("/api/users/search")
 def search_users(q: str, user=Depends(current_user)):
@@ -460,7 +482,14 @@ def search_users(q: str, user=Depends(current_user)):
             "SELECT * FROM users WHERE username LIKE ? COLLATE NOCASE AND id<>? ORDER BY username LIMIT 30",
             (query + "%", user["id"]),
         ).fetchall()
-    return {"ok": True, "items": [public_user_json(row) for row in rows]}
+    items = []
+    with db() as conn:
+        for row in rows:
+            item = public_user_json(row)
+            names = conn.execute("SELECT username FROM collectible_usernames WHERE user_id=? ORDER BY purchased_at", (row["id"],)).fetchall()
+            item["collectible_usernames"] = [name["username"] for name in names]
+            items.append(item)
+    return {"ok": True, "items": items}
 
 
 @app.get("/api/chats")
@@ -735,6 +764,152 @@ def delete_message(message_id: int, user=Depends(current_user)):
         conn.execute("DELETE FROM messages WHERE id=?", (message_id,))
     return {"ok": True, "id": message_id}
 
+
+
+
+def is_owner(user: sqlite3.Row) -> bool:
+    return user["email"].strip().lower() == ADMIN_EMAIL
+
+
+def add_notification(conn: sqlite3.Connection, user_id: str, kind: str, title: str, body: str, payload: dict | None = None) -> None:
+    conn.execute("INSERT INTO notifications(user_id,kind,title,body,payload,created_at) VALUES(?,?,?,?,?,?)",
+                 (user_id,kind,title,body,json.dumps(payload or {},ensure_ascii=False),int(time.time())))
+
+
+@app.get("/api/economy")
+def economy_me(user=Depends(current_user)):
+    with db() as conn:
+        catalog=conn.execute("SELECT gift_key,title,description,price,art_key,animation_key FROM gift_catalog WHERE active=1 ORDER BY price").fetchall()
+        balance=conn.execute("SELECT grims FROM users WHERE id=?",(user["id"],)).fetchone()["grims"]
+    return {"ok":True,"balance":int(balance or 0),"currency":"Grims","catalog":[dict(x) for x in catalog]}
+
+
+@app.post("/api/admin/grims/{user_id}")
+def admin_grims(user_id:str,data:dict,user=Depends(current_user)):
+    if not is_owner(user): raise HTTPException(status_code=403,detail="Выдавать Grims может только владелец KayroMess")
+    amount=int(data.get("amount",0))
+    if amount<1 or amount>100000000: raise HTTPException(status_code=422,detail="Количество Grims должно быть от 1 до 100000000")
+    with db() as conn:
+        target=conn.execute("SELECT id FROM users WHERE id=?",(user_id.upper(),)).fetchone()
+        if not target: raise HTTPException(status_code=404,detail="Пользователь не найден")
+        conn.execute("UPDATE users SET grims=grims+? WHERE id=?",(amount,target["id"]))
+        conn.execute("INSERT INTO grims_transactions(user_id,delta,reason,created_at) VALUES(?,?,?,?)",(target["id"],amount,"owner_grant",int(time.time())))
+        balance=conn.execute("SELECT grims FROM users WHERE id=?",(target["id"],)).fetchone()["grims"]
+        add_notification(conn,target["id"],"grims","Начисление Grims",f"Владелец начислил {amount} Grims.",{"amount":amount})
+    return {"ok":True,"balance":int(balance)}
+
+
+@app.get("/api/users/{user_id}/gifts")
+def public_user_gifts(user_id:str,user=Depends(current_user)):
+    with db() as conn:
+        rows=conn.execute("""SELECT g.id,g.gift_key,g.paid_price,g.created_at,c.title,c.description,c.art_key,c.animation_key
+        FROM user_gifts g JOIN gift_catalog c ON c.gift_key=g.gift_key
+        WHERE g.owner_id=? AND g.status='owned' AND g.hidden=0 ORDER BY g.created_at DESC""",(user_id.upper(),)).fetchall()
+    return {"ok":True,"items":[dict(x) for x in rows]}
+
+
+@app.get("/api/gifts/mine")
+def my_gifts(user=Depends(current_user)):
+    with db() as conn:
+        rows=conn.execute("""SELECT g.id,g.gift_key,g.paid_price,g.created_at,g.hidden,c.title,c.description,c.art_key,c.animation_key
+        FROM user_gifts g JOIN gift_catalog c ON c.gift_key=g.gift_key
+        WHERE g.owner_id=? AND g.status='owned' ORDER BY g.created_at DESC""",(user["id"],)).fetchall()
+    return {"ok":True,"items":[dict(x) for x in rows]}
+
+
+@app.post("/api/gifts/send")
+def send_gift(data:dict,user=Depends(current_user)):
+    recipient_id=str(data.get("recipient_id","")).strip().upper()
+    gift_key=str(data.get("gift_key","")).strip()
+    if recipient_id==user["id"]: raise HTTPException(status_code=400,detail="Нельзя отправить подарок самому себе")
+    with db() as conn:
+        recipient=conn.execute("SELECT id,is_banned FROM users WHERE id=?",(recipient_id,)).fetchone()
+        gift=conn.execute("SELECT * FROM gift_catalog WHERE gift_key=? AND active=1",(gift_key,)).fetchone()
+        if not recipient: raise HTTPException(status_code=404,detail="Получатель не найден")
+        if recipient["is_banned"]: raise HTTPException(status_code=403,detail="Получатель заблокирован")
+        if not gift: raise HTTPException(status_code=404,detail="Подарок не найден")
+        price=int(gift["price"])
+        balance=conn.execute("SELECT grims FROM users WHERE id=?",(user["id"],)).fetchone()["grims"]
+        if int(balance or 0)<price: raise HTTPException(status_code=400,detail="Недостаточно Grims")
+        conn.execute("UPDATE users SET grims=grims-? WHERE id=?",(price,user["id"]))
+        cur=conn.execute("INSERT INTO user_gifts(owner_id,sender_id,gift_key,paid_price,created_at) VALUES(?,?,?,?,?)",(recipient_id,user["id"],gift_key,price,int(time.time())))
+        gift_id=int(cur.lastrowid)
+        conn.execute("INSERT INTO grims_transactions(user_id,delta,reason,reference_id,created_at) VALUES(?,?,?,?,?)",(user["id"],-price,"gift_sent",gift_id,int(time.time())))
+        message=conn.execute("INSERT INTO messages(sender_id,recipient_id,text,created_at,gift_id,gift_key) VALUES(?,?,?,?,?,?)",(user["id"],recipient_id,"Подарок: "+gift["title"],int(time.time()),gift_id,gift_key))
+        add_notification(conn,recipient_id,"gift","Новый подарок",f"Тебе отправили подарок «{gift['title']}».",{"gift_id":gift_id,"sender_id":user["id"]})
+        balance=conn.execute("SELECT grims FROM users WHERE id=?",(user["id"],)).fetchone()["grims"]
+    return {"ok":True,"gift_id":gift_id,"message_id":int(message.lastrowid),"balance":int(balance)}
+
+
+@app.post("/api/gifts/{gift_id}/hide")
+def hide_gift(gift_id:int,data:dict,user=Depends(current_user)):
+    hidden=bool(data.get("hidden",True))
+    with db() as conn:
+        cur=conn.execute("UPDATE user_gifts SET hidden=? WHERE id=? AND owner_id=? AND status='owned'",(int(hidden),gift_id,user["id"]))
+        if cur.rowcount==0: raise HTTPException(status_code=404,detail="Подарок не найден в твоей коллекции")
+    return {"ok":True,"hidden":hidden}
+
+
+@app.post("/api/gifts/{gift_id}/sell")
+def sell_gift(gift_id:int,user=Depends(current_user)):
+    with db() as conn:
+        gift=conn.execute("SELECT * FROM user_gifts WHERE id=? AND owner_id=? AND status='owned'",(gift_id,user["id"])).fetchone()
+        if not gift: raise HTTPException(status_code=404,detail="Подарок уже продан или не принадлежит тебе")
+        paid=int(gift["paid_price"]); payout=paid*80//100; commission=paid-payout
+        conn.execute("UPDATE user_gifts SET status='sold',sold_at=? WHERE id=?",(int(time.time()),gift_id))
+        conn.execute("UPDATE users SET grims=grims+? WHERE id=?",(payout,user["id"]))
+        conn.execute("INSERT INTO grims_transactions(user_id,delta,reason,reference_id,created_at) VALUES(?,?,?,?,?)",(user["id"],payout,"gift_sale",gift_id,int(time.time())))
+        owner=conn.execute("SELECT id FROM users WHERE lower(email)=?",(ADMIN_EMAIL,)).fetchone()
+        if owner and commission:
+            conn.execute("UPDATE users SET grims=grims+? WHERE id=?",(commission,owner["id"]))
+            conn.execute("INSERT INTO grims_transactions(user_id,delta,reason,reference_id,created_at) VALUES(?,?,?,?,?)",(owner["id"],commission,"gift_sale_commission",gift_id,int(time.time())))
+        balance=conn.execute("SELECT grims FROM users WHERE id=?",(user["id"],)).fetchone()["grims"]
+    return {"ok":True,"payout":payout,"commission":commission,"balance":int(balance)}
+
+
+@app.get("/api/usernames/collectible")
+def collectible_names(user=Depends(current_user)):
+    with db() as conn:
+        rows=conn.execute("SELECT username,purchased_at,price FROM collectible_usernames WHERE user_id=? ORDER BY purchased_at",(user["id"],)).fetchall()
+        balance=conn.execute("SELECT grims FROM users WHERE id=?",(user["id"],)).fetchone()["grims"]
+    return {"ok":True,"items":[dict(x) for x in rows],"balance":int(balance or 0),"price":100}
+
+
+@app.post("/api/usernames/collectible")
+def buy_collectible_username(data:dict,user=Depends(current_user)):
+    username=str(data.get("username","")).strip().lstrip("@")
+    if not re.fullmatch(r"[A-Za-z0-9_]{4,20}",username): raise HTTPException(status_code=422,detail="Username должен содержать 4–20 символов: латиница, цифры или _")
+    price=100
+    with db() as conn:
+        taken=conn.execute("SELECT id FROM users WHERE username=? COLLATE NOCASE AND id<>?",(username,user["id"])).fetchone()
+        owned=conn.execute("SELECT id FROM collectible_usernames WHERE username=? COLLATE NOCASE",(username,)).fetchone()
+        if taken or owned: raise HTTPException(status_code=409,detail="Этот username уже занят")
+        balance=conn.execute("SELECT grims FROM users WHERE id=?",(user["id"],)).fetchone()["grims"]
+        if int(balance or 0)<price: raise HTTPException(status_code=400,detail="Для коллекционного username нужно 100 Grims")
+        conn.execute("UPDATE users SET grims=grims-? WHERE id=?",(price,user["id"]))
+        conn.execute("INSERT INTO collectible_usernames(user_id,username,purchased_at,price) VALUES(?,?,?,?)",(user["id"],username,int(time.time()),price))
+        conn.execute("INSERT INTO grims_transactions(user_id,delta,reason,created_at) VALUES(?,?,?,?)",(user["id"],-price,"collectible_username",int(time.time())))
+        balance=conn.execute("SELECT grims FROM users WHERE id=?",(user["id"],)).fetchone()["grims"]
+    return {"ok":True,"username":username,"balance":int(balance)}
+
+
+@app.get("/api/notifications")
+def list_notifications(user=Depends(current_user)):
+    with db() as conn:
+        rows=conn.execute("SELECT id,kind,title,body,payload,created_at,read_at FROM notifications WHERE user_id=? ORDER BY id DESC LIMIT 100",(user["id"],)).fetchall()
+    return {"ok":True,"items":[dict(x) for x in rows]}
+
+
+@app.post("/api/notifications/read")
+def mark_notifications_read(data:dict,user=Depends(current_user)):
+    ids=data.get("ids",[])
+    if not isinstance(ids,list): raise HTTPException(status_code=422,detail="ids должен быть списком")
+    normalized=[int(x) for x in ids[:100] if str(x).isdigit()]
+    with db() as conn:
+        if normalized:
+            placeholders=",".join("?" for _ in normalized)
+            conn.execute(f"UPDATE notifications SET read_at=? WHERE user_id=? AND id IN ({placeholders})",[int(time.time()),user["id"],*normalized])
+    return {"ok":True,"updated":len(normalized)}
 
 @app.get("/api/news")
 def get_news(user=Depends(current_user)):
