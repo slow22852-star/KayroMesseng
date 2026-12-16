@@ -1080,22 +1080,8 @@ private fun PlusProfileBanner(hasSubscription: Boolean, onClick: () -> Unit) {
 @Composable
 private fun ProfileCoverBanner(url: String, type: String, hasSubscription: Boolean, onClick: () -> Unit, editable: Boolean = true) {
     val shape = RoundedCornerShape(20.dp)
-    Box(
-        Modifier.fillMaxWidth().height(132.dp).clip(shape)
-            .background(Brush.linearGradient(listOf(Color(0xFF25283D), Color(0xFF283D50), Color(0xFF1B2939))))
-            .border(1.dp, Color.White.copy(alpha = 0.18f), shape)
-            .clickable(enabled = editable, onClick = onClick)
-    ) {
-        if (url.isNotBlank() && (type == "image" || type == "gif")) {
-            MediaImage(url, type == "gif")
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.20f)))
-        } else if (url.isNotBlank() && type == "video") {
-            MediaVideo(url)
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.18f)))
-        } else {
-            Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF292342), Color(0xFF202D43), Color(0xFF263B49)))))
-            Text("K", Modifier.align(Alignment.Center).graphicsLayer(alpha = 0.10f), color = Color.White, fontSize = 92.sp, fontWeight = FontWeight.Black)
-        }
+    Box(Modifier.fillMaxWidth().height(132.dp).clip(shape).border(1.dp, Color.White.copy(alpha = 0.18f), shape)) {
+        ProfileCoverBackground(url, type, Modifier.matchParentSize(), onClick = onClick)
         Row(
             Modifier.align(Alignment.BottomStart).fillMaxWidth()
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC080B12))))
@@ -1107,11 +1093,10 @@ private fun ProfileCoverBanner(url: String, type: String, hasSubscription: Boole
                 Text(if (!editable) "Фото или видео профиля" else if (hasSubscription) "Фото или видео · видят посетители профиля" else "Баннер доступен с подпиской Plus", color = Color.White.copy(alpha = 0.78f), fontSize = 10.sp)
             }
             if (editable) Text(if (url.isNotBlank()) "Изменить" else "Добавить", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.16f)).padding(horizontal = 10.dp, vertical = 7.dp))
+                modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.16f)).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 7.dp))
         }
     }
 }
-
 
 @Composable
 private fun UserProfilePage(user: JSONObject, online: Boolean, lastSeen: Long, isAdmin: Boolean, onModerate: () -> Unit, onBack: () -> Unit) {
