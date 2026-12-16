@@ -352,6 +352,15 @@ private fun KayroMessRoot() {
         while (true) {
             try {
                 val items = KayroApi.inbox(authToken).optJSONArray("items") ?: JSONArray()
+                val groupItems = KayroApi.groups(authToken).optJSONArray("items") ?: JSONArray()
+                for (g in 0 until groupItems.length()) {
+                    val group = groupItems.getJSONObject(g)
+                    val gid = group.optString("id")
+                    if (gid.isNotBlank() && chats.none { it.subtitle.contains(gid) }) {
+                        val item = KMChat(System.currentTimeMillis() + g, group.optString("title"), "Группа", "GROUP: " + gid)
+                        persist(listOf(item) + chats)
+                    }
+                }
                 for (i in 0 until items.length()) {
                     val entry = items.getJSONObject(i)
                     val user = entry.optJSONObject("user") ?: continue
@@ -382,7 +391,7 @@ private fun KayroMessRoot() {
                     val items = response.optJSONArray("items") ?: JSONArray()
                     val incoming = (0 until items.length()).map { index ->
                         val item = items.getJSONObject(index)
-                        KMMessage(item.optLong("id"), item.optString("text"), item.optString("sender_id") == userId,
+                        KMMessage(item.optLong("id"), if (selected.kind == "Группа" && item.optString("media_type") != "system" && item.optString("sender_id") != userId) item.optString("sender_name", "Участник") + ": " + item.optString("text") else item.optString("text"), item.optString("sender_id") == userId,
                             SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(item.optLong("created_at") * 1000L)),
                             reaction = item.optString("reaction"),
                             replyToId = item.optLong("reply_to_id").takeIf { it > 0 },
