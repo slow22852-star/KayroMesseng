@@ -1100,6 +1100,7 @@ private fun ProfileCoverBanner(url: String, type: String, hasSubscription: Boole
 
 @Composable
 private fun UserProfilePage(user: JSONObject, online: Boolean, lastSeen: Long, isAdmin: Boolean, onModerate: () -> Unit, onBack: () -> Unit) {
+    val clipboard = LocalClipboardManager.current
     val avatar = remember(user.optString("avatar")) { decodeAvatar(user.optString("avatar")) }
     val nicknamePhoto = remember(user.optString("nickname_photo")) { decodeAvatar(user.optString("nickname_photo")) }
     val fullName = listOf(user.optString("name"), user.optString("surname")).filter { it.isNotBlank() }.joinToString(" ").ifBlank { "Пользователь" }
@@ -1132,9 +1133,24 @@ private fun UserProfilePage(user: JSONObject, online: Boolean, lastSeen: Long, i
             if (user.optString("bio").isNotBlank()) Text(user.optString("bio"), color = Ink, fontSize = 14.sp, modifier = Modifier.padding(top = 15.dp))
             Spacer(Modifier.height(20.dp))
             Surface(color = Page, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(15.dp)) {
-                    Text("KayroMess ID", color = Muted, fontSize = 11.sp)
-                    Text(user.optString("id"), color = Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("KayroMess ID", color = Muted, fontSize = 11.sp)
+                            Text(user.optString("id"), color = Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        TextButton(onClick = { clipboard.setText(AnnotatedString(user.optString("id"))) }) { Text("Копировать", color = Accent) }
+                    }
+                    Divider(color = Muted.copy(alpha = 0.18f))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Публичный номер KayroMess", color = Muted, fontSize = 11.sp)
+                            Text(user.optString("internal_number").ifBlank { "Номер не назначен" }, color = Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
+                        }
+                        if (user.optString("internal_number").isNotBlank()) {
+                            TextButton(onClick = { clipboard.setText(AnnotatedString(user.optString("internal_number"))) }) { Text("Копировать", color = Accent) }
+                        }
+                    }
                 }
             }
         }
