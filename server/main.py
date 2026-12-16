@@ -714,8 +714,7 @@ def send_message(data: SendMessage, user=Depends(current_user)):
         raise HTTPException(status_code=422, detail="Сообщение не может быть пустым")
     if data.media_url and not data.media_url.startswith("/media/"):
         raise HTTPException(status_code=422, detail="Неверный адрес вложения")
-    if recipient_id == user["id"]:
-        raise HTTPException(status_code=400, detail="Нельзя отправить сообщение самому себе")
+    is_saved_messages = recipient_id == user["id"]
     with db() as conn:
         if bool(user["is_banned"]):
             raise HTTPException(status_code=403, detail="Аккаунт заблокирован. Подай апелляцию в приложении.")
@@ -742,18 +741,17 @@ def send_message(data: SendMessage, user=Depends(current_user)):
             (user["id"],recipient_id,message_text,int(time.time()),reply_to_id,data.media_url,data.media_type,data.caption.strip()),
         )
         row = conn.execute("SELECT * FROM messages WHERE id=?", (cursor.lastrowid,)).fetchone()
-        for target in recipients:
-            target_id = target["user_id"] if group else target["id"]
-            body = "Новое сообщение в группе " + group["title"] if group else "Тебе пришло новое сообщение."
-            add_notification(conn,target_id,"message","Новое сообщение",body,{"sender_id":user["id"],"message_id":int(cursor.lastrowid),"group_id":recipient_id if group else ""})
+        if not is_saved_messages:
+            for target in recipients:
+                target_id = target["user_id"] if group else target["id"]
+                body = "Новое сообщение в группе " + group["title"] if group else "Тебе пришло новое сообщение."
+                add_notification(conn,target_id,"message","Новое сообщение",body,{"sender_id":user["id"],"message_id":int(cursor.lastrowid),"group_id":recipient_id if group else ""})
     return {"ok":True,"message":dict(row)}
 
 
 @app.get("/api/messages/{peer_id}")
 def get_messages(peer_id: str, after_id: int = 0, user=Depends(current_user)):
     peer_id = peer_id.strip().upper()
-    if peer_id == user["id"]:
-        raise HTTPException(status_code=400, detail="Неверный собеседник")
     with db() as conn:
         group = conn.execute("SELECT id FROM km_groups WHERE id=?", (peer_id,)).fetchone() if peer_id.startswith("GR-") else None
         if group:
