@@ -1327,8 +1327,30 @@ private fun UserProfilePage(authToken: String, user: JSONObject, online: Boolean
                     if (user.optBoolean("partner_badge")) BadgeMark("partner")
                 }
                 Text("@${user.optString("username")}", color = Accent, fontSize = 14.sp, textDecoration = TextDecoration.Underline)
-                collectibleNames.forEach { name ->
-                    Text("@$name  ·  коллекционный", color = Color(0xFFB9A0FF), fontSize = 12.sp, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { selectedUsername = name }.padding(horizontal = 9.dp, vertical = 5.dp))
+                if (collectibleNames.isNotEmpty()) {
+                    Spacer(Modifier.height(12.dp))
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = Color(0xFF8C75E8).copy(alpha = 0.10f),
+                        shape = RoundedCornerShape(16.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFB9A0FF).copy(alpha = 0.30f))
+                    ) {
+                        Column(Modifier.padding(13.dp)) {
+                            Text("КОЛЛЕКЦИОННЫЕ USERNAME", color = Color(0xFFB9A0FF), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                            Text("Дополнительные имена профиля", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 3.dp, bottom = 8.dp))
+                            collectibleNames.forEach { name ->
+                                Row(
+                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                                        .clickable { selectedUsername = name }
+                                        .padding(vertical = 7.dp, horizontal = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("@$name", color = Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                    Text("КОЛЛЕКЦИОННЫЙ  ›", color = Color(0xFFB9A0FF), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
                 }
                 Text(status, color = if (online) Color(0xFF229B5B) else Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
                 Spacer(Modifier.height(10.dp))
@@ -1797,7 +1819,7 @@ private fun SettingsPage(title: String, dark: Boolean, securityLock: Boolean, no
             }
             "Kayro Coins" -> Column(Modifier.fillMaxWidth().background(SurfaceWhite).padding(18.dp)) {
                 Text("Kayro Coins", color = Ink, fontWeight = FontWeight.Bold, fontSize = 20.sp)
-                Text("Grims подключены к серверу KayroMess: здесь доступны баланс, отправка подарков, коллекция, скрытие и продажа предметов. Для работы требуется актуальная версия сервера.", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+                Text("Сервер KayroMess: Grims, подарки, коллекция и продажа предметов доступны через подключённый API.", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
             }
             "Информация о чате" -> Column(Modifier.fillMaxWidth().background(SurfaceWhite).padding(18.dp)) { Text("Информация о чате", color = Ink, fontWeight = FontWeight.Bold); Text("Профиль чата будет расширен в следующих версиях.", color = Muted, fontSize = 13.sp) }
             else -> Column(Modifier.fillMaxWidth().background(SurfaceWhite).padding(18.dp)) { Text("KayroMess", color = Ink, fontWeight = FontWeight.Bold, fontSize = 20.sp); Text("Версия приложения: ранняя сборка. Чаты и настройки пока хранятся локально на устройстве.", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp)) }
