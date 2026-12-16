@@ -1107,6 +1107,12 @@ private fun ProfileCoverBanner(url: String, type: String, hasSubscription: Boole
 private fun UserProfilePage(authToken: String, user: JSONObject, online: Boolean, lastSeen: Long, isAdmin: Boolean, onModerate: () -> Unit, onGift: () -> Unit, onBack: () -> Unit) {
     var selectedProfileTab by rememberSaveable(user.optString("id")) { mutableStateOf("profile") }
     var giftItems by remember(user.optString("id")) { mutableStateOf(listOf<JSONObject>()) }
+    var selectedGift by remember { mutableStateOf<JSONObject?>(null) }
+    var selectedUsername by remember { mutableStateOf("") }
+    val collectibleNames = remember(user.optString("id")) {
+        val array = user.optJSONArray("collectible_usernames") ?: JSONArray()
+        (0 until array.length()).mapNotNull { array.optString(it).takeIf(String::isNotBlank) }
+    }
     LaunchedEffect(authToken, user.optString("id")) {
         try {
             val response = KayroApi.giftsForUser(authToken, user.optString("id")).optJSONArray("items") ?: JSONArray()
@@ -1117,68 +1123,103 @@ private fun UserProfilePage(authToken: String, user: JSONObject, online: Boolean
     val avatar = remember(user.optString("avatar")) { decodeAvatar(user.optString("avatar")) }
     val nicknamePhoto = remember(user.optString("nickname_photo")) { decodeAvatar(user.optString("nickname_photo")) }
     val fullName = listOf(user.optString("name"), user.optString("surname")).filter { it.isNotBlank() }.joinToString(" ").ifBlank { "Пользователь" }
+    val internalNumber = user.optString("internal_number")
+    val userId = user.optString("id")
     val status = if (online) "В сети" else if (lastSeen > 0) "Был(а) в сети " + SimpleDateFormat("dd.MM.yyyy в HH:mm", Locale.getDefault()).format(Date(lastSeen * 1000L)) else "Время посещения неизвестно"
-    Column(Modifier.fillMaxSize().background(Page)) {
+    Column(Modifier.fillMaxSize().background(Page).verticalScroll(rememberScrollState())) {
         Row(Modifier.fillMaxWidth().background(SurfaceWhite).padding(horizontal = 16.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("‹", Modifier.clickable { onBack() }.padding(horizontal = 8.dp), color = Ink, fontSize = 30.sp)
             Text("Профиль", color = Ink, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.weight(1f))
-            if (isAdmin && user.optString("id").isNotBlank()) TextButton(onClick = onModerate) { Text("⋯", fontSize = 25.sp, color = Ink) }
+            if (isAdmin && userId.isNotBlank()) TextButton(onClick = onModerate) { Text("⋯", fontSize = 25.sp, color = Ink) }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("profile" to "Профиль", "gifts" to ("Подарки " + giftItems.size)).forEach { (key, label) ->
+            listOf("profile" to "Профиль", "gifts" to "Подарки ${giftItems.size}").forEach { (key, label) ->
                 val selected = selectedProfileTab == key
                 Text(label, Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(if (selected) Accent.copy(alpha = 0.2f) else SurfaceWhite).clickable { selectedProfileTab = key }.padding(vertical = 11.dp), color = if (selected) Accent else Ink, textAlign = androidx.compose.ui.text.style.TextAlign.Center, fontWeight = FontWeight.SemiBold)
             }
         }
-        if (selectedProfileTab == "profile") Column(Modifier.fillMaxWidth().background(SurfaceWhite).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            ProfileCoverBanner(user.optString("banner_url"), user.optString("banner_type"), user.optBoolean("has_subscription"), {}, editable = false)
-            Spacer(Modifier.height(16.dp))
-            Box(Modifier.size(104.dp), Alignment.BottomEnd) {
-                if (avatar != null) Image(avatar, contentDescription = "Аватар пользователя", modifier = Modifier.fillMaxSize().clip(CircleShape), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
-                else Box(Modifier.fillMaxSize().clip(CircleShape).background(PaleAccent), Alignment.Center) { Text(fullName.take(1).uppercase(), color = Accent, fontSize = 36.sp, fontWeight = FontWeight.Bold) }
-                if (online) Box(Modifier.size(18.dp).clip(CircleShape).background(Color(0xFF25B66A)).border(2.dp, SurfaceWhite, CircleShape))
-            }
-            Spacer(Modifier.height(15.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                if (nicknamePhoto != null) Image(nicknamePhoto, contentDescription = "Фотография возле ника", modifier = Modifier.size(24.dp).clip(CircleShape), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
-                Text(fullName, color = Ink, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-                if (user.optBoolean("has_subscription")) Text("✦ PLUS", color = Color(0xFFC9B7FF), fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFF57458B).copy(alpha = 0.35f)).padding(horizontal = 6.dp, vertical = 3.dp))
-                if (user.optBoolean("developer_badge")) BadgeMark("dev")
-                if (user.optBoolean("partner_badge")) BadgeMark("partner")
-            }
-            Text("@${user.optString("username")}", color = Accent, fontSize = 14.sp, textDecoration = TextDecoration.Underline)
-            Text(status, color = if (online) Color(0xFF229B5B) else Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
-            Spacer(Modifier.height(10.dp))
-            Button(onClick = onGift, shape = RoundedCornerShape(12.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent)) { Text("Подарить", color = Color.White) }
-            if (user.optString("bio").isNotBlank()) Text(user.optString("bio"), color = Ink, fontSize = 14.sp, modifier = Modifier.padding(top = 15.dp))
-            Spacer(Modifier.height(20.dp))
-            Surface(color = Page, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("KayroMess ID", color = Muted, fontSize = 11.sp)
-                            Text(user.optString("id"), color = Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        if (selectedProfileTab == "profile") {
+            Column(Modifier.fillMaxWidth().background(SurfaceWhite).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                ProfileCoverBanner(user.optString("banner_url"), user.optString("banner_type"), user.optBoolean("has_subscription"), {}, editable = false)
+                Spacer(Modifier.height(16.dp))
+                Box(Modifier.size(104.dp), Alignment.BottomEnd) {
+                    if (avatar != null) Image(avatar, contentDescription = "Аватар пользователя", modifier = Modifier.fillMaxSize().clip(CircleShape), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                    else Box(Modifier.fillMaxSize().clip(CircleShape).background(PaleAccent), Alignment.Center) { Text(fullName.take(1).uppercase(), color = Accent, fontSize = 36.sp, fontWeight = FontWeight.Bold) }
+                    if (online) Box(Modifier.size(18.dp).clip(CircleShape).background(Color(0xFF25B66A)).border(2.dp, SurfaceWhite, CircleShape))
+                }
+                Spacer(Modifier.height(15.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    if (nicknamePhoto != null) Image(nicknamePhoto, contentDescription = "Фотография возле ника", modifier = Modifier.size(24.dp).clip(CircleShape), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                    Text(fullName, color = Ink, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                    if (user.optBoolean("has_subscription")) Text("✦ PLUS", color = Color(0xFFC9B7FF), fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFF57458B).copy(alpha = 0.35f)).padding(horizontal = 6.dp, vertical = 3.dp))
+                    if (user.optBoolean("developer_badge")) BadgeMark("dev")
+                    if (user.optBoolean("partner_badge")) BadgeMark("partner")
+                }
+                Text("@${user.optString("username")}", color = Accent, fontSize = 14.sp, textDecoration = TextDecoration.Underline)
+                collectibleNames.forEach { name ->
+                    Text("@$name  ·  коллекционный", color = Color(0xFFB9A0FF), fontSize = 12.sp, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { selectedUsername = name }.padding(horizontal = 9.dp, vertical = 5.dp))
+                }
+                Text(status, color = if (online) Color(0xFF229B5B) else Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+                Spacer(Modifier.height(10.dp))
+                Button(onClick = onGift, shape = RoundedCornerShape(12.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent)) { Text("Подарить", color = Color.White) }
+                if (user.optString("bio").isNotBlank()) Text(user.optString("bio"), color = Ink, fontSize = 14.sp, modifier = Modifier.padding(top = 15.dp))
+                Spacer(Modifier.height(20.dp))
+                Surface(color = Page, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("KayroMess ID", color = Muted, fontSize = 11.sp)
+                                Text(userId, color = Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                            TextButton(onClick = { clipboard.setText(AnnotatedString(userId)) }) { Text("Копировать", color = Accent) }
                         }
-                        TextButton(onClick = { clipboard.setText(AnnotatedString(user.optString("id"))) }) { Text("Копировать", color = Accent) }
+                        Divider(color = Muted.copy(alpha = 0.18f))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Публичный номер KayroMess", color = Muted, fontSize = 11.sp)
+                                Text(internalNumber.ifBlank { "Номер не назначен" }, color = Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
+                            }
+                            if (internalNumber.isNotBlank()) TextButton(onClick = { clipboard.setText(AnnotatedString(internalNumber)) }) { Text("Копировать", color = Accent) }
+                        }
                     }
-                    Divider(color = Muted.copy(alpha = 0.18f))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Публичный номер KayroMess", color = Muted, fontSize = 11.sp)
-                            Text(user.optString("internal_number").ifBlank { "Номер не назначен" }, color = Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
-                        }
-                        if (user.optString("internal_number").isNotBlank()) {
-                            TextButton(onClick = { clipboard.setText(AnnotatedString(user.optString("internal_number"))) }) { Text("Копировать", color = Accent) }
+                }
+            }
+        } else {
+            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                Text("Коллекция подарков", color = Ink, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text("Подарки, которые владелец оставил видимыми в профиле.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
+                if (giftItems.isEmpty()) Text("Пока нет открытых подарков", color = Muted, modifier = Modifier.padding(top = 14.dp))
+                giftItems.forEach { item ->
+                    Card(Modifier.fillMaxWidth().padding(top = 9.dp).clickable { selectedGift = item }, colors = CardDefaults.cardColors(containerColor = if (darkPalette) Color(0xFF1B2638) else Color.White), shape = RoundedCornerShape(18.dp)) {
+                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            GiftArtwork(item.optString("gift_key"), Modifier.size(72.dp))
+                            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                                Text(item.optString("title"), color = Ink, fontWeight = FontWeight.Bold)
+                                Text(item.optString("description"), color = Muted, fontSize = 11.sp)
+                                Text("Открыть предмет", color = Accent, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp))
+                            }
                         }
                     }
                 }
             }
         }
     }
+    selectedGift?.let { gift ->
+        AlertDialog(onDismissRequest = { selectedGift = null }, title = { Text(gift.optString("title")) },
+            text = { Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                GiftArtwork(gift.optString("gift_key"), Modifier.size(140.dp))
+                Text(gift.optString("description"), color = Muted, modifier = Modifier.padding(top = 12.dp))
+            } },
+            confirmButton = { TextButton(onClick = { selectedGift = null; onGift() }) { Text("Подарить такой") } },
+            dismissButton = { TextButton(onClick = { selectedGift = null }) { Text("Закрыть") } })
+    }
+    if (selectedUsername.isNotBlank()) AlertDialog(onDismissRequest = { selectedUsername = "" },
+        title = { Text("Коллекционный username") },
+        text = { Text("@$selectedUsername закреплён за этим аккаунтом как коллекционное имя.") },
+        confirmButton = { TextButton(onClick = { clipboard.setText(AnnotatedString("@$selectedUsername")); selectedUsername = "" }) { Text("Копировать") } },
+        dismissButton = { TextButton(onClick = { selectedUsername = "" }) { Text("Закрыть") } })
 }
-
-
 
 @Composable
 private fun EconomyPage(authToken: String, recipientId: String, onBack: () -> Unit) {
@@ -1322,23 +1363,7 @@ private fun NotificationCenterPage(authToken: String, onBack: () -> Unit) {
                 }
             }
         }
-        if (selectedProfileTab == "gifts") {
-            Column(Modifier.fillMaxSize().background(Page).padding(16.dp)) {
-                Text("Коллекция подарков", color = Ink, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                if (giftItems.isEmpty()) Text("Пока нет открытых подарков", color = Muted, modifier = Modifier.padding(top = 14.dp))
-                giftItems.forEach { item ->
-                    Card(Modifier.fillMaxWidth().padding(top = 9.dp), colors = CardDefaults.cardColors(containerColor = if (darkPalette) Color(0xFF1B2638) else Color.White), shape = RoundedCornerShape(16.dp)) {
-                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            GiftArtwork(item.optString("gift_key"), Modifier.size(68.dp))
-                            Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                                Text(item.optString("title"), color = Ink, fontWeight = FontWeight.Bold)
-                                Text(item.optString("description"), color = Muted, fontSize = 11.sp)
-                            }
-                        }
-                    }
-                }
-            }
-        }
+
     }
 }
 
