@@ -41,6 +41,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -229,6 +230,9 @@ private fun KayroMessRoot() {
     var partnerBadge by remember { mutableStateOf(false) }
     var badgeManagerOpen by remember { mutableStateOf(false) }
     var badgeTarget by remember { mutableStateOf("") }
+    var grimsTargetAmount by rememberSaveable { mutableStateOf("1000") }
+    var chatActionTarget by remember { mutableStateOf<KMChat?>(null) }
+    var pinnedChatIds by remember { mutableStateOf(prefs.getStringSet("pinned_chat_ids", emptySet())?.toSet() ?: emptySet()) }
     var badgeDeveloper by remember { mutableStateOf(false) }
     var badgePartner by remember { mutableStateOf(false) }
     var deletingMessageId by remember { mutableStateOf<Long?>(null) }
@@ -267,6 +271,19 @@ private fun KayroMessRoot() {
     var stickerPanel by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        val denied = result.filterValues { !it }.keys
+        if (denied.isNotEmpty()) Toast.makeText(context, "Некоторые функции будут недоступны без разрешений: " + denied.joinToString(), Toast.LENGTH_LONG).show()
+    }
+    LaunchedEffect(Unit) {
+        if (!prefs.getBoolean("runtime_permissions_requested", false)) {
+            val needed = mutableListOf<String>()
+            if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) needed += Manifest.permission.POST_NOTIFICATIONS
+            if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) needed += Manifest.permission.RECORD_AUDIO
+            if (needed.isNotEmpty()) permissionLauncher.launch(needed.toTypedArray())
+            prefs.edit().putBoolean("runtime_permissions_requested", true).apply()
+        }
+    }
     val active = chats.firstOrNull { it.id == activeId }
 
     fun persist(updated: List<KMChat>) {
@@ -636,8 +653,8 @@ private fun KayroMessRoot() {
                                 "Уведомления" -> NotificationCenterPage(authToken = authToken, onBack = { settingsPage = "" })
                                 "Звонки" -> CallsPage(onOpenChat = { chat -> activeId = chat.id }, onCall = { callDemoOpen = true })
                                 "Контакты" -> ContactsPage(chats.filter { it.kind == "Личный чат" }, onOpen = { activeId = it.id }, onAdd = { addContactOpen = true })
-                                "Каналы" -> MainListPage("Каналы", chats.filter { it.kind == "Канал" || it.kind == "Группа" }, { activeId = it.id }, { createOpen = true }, showSearch = false)
-                                else -> MainListPage("KayroMess", chats.filter { it.title.contains(search, true) || it.subtitle.contains(search, true) }, { activeId = it.id }, { createOpen = true }, search, { search = it }, showSearch = true, statusLine = if (serverConnected) "Сейчас онлайн: $onlineCount" else "Подключаемся к серверу…", onContacts = { tab = "Контакты" }, onChannels = { tab = "Каналы" })
+                                "Каналы" -> MainListPage("Каналы", chats.filter { it.kind == "Канал" || it.kind == "Группа" }, { activeId = it.id }, { createOpen = true }, showSearch = false, onLongPress = { chatActionTarget = it })
+                                else -> MainListPage("KayroMess", chats.filter { it.title.contains(search, true) || it.subtitle.contains(search, true) }.sortedByDescending { pinnedChatIds.contains(it.id.toString()) }, { activeId = it.id }, { createOpen = true }, search, { search = it }, showSearch = true, statusLine = if (serverConnected) "Сейчас онлайн: $onlineCount" else "Подключаемся к серверу…", onContacts = { tab = "Контакты" }, onChannels = { tab = "Каналы" }, onLongPress = { chatActionTarget = it })
                             }
                         }
                     }
@@ -739,6 +756,15 @@ private fun KayroMessRoot() {
 
     editor?.let { (chatId, old) -> EditMessageDialog(old.text, onDismiss = { editor = null }) { newText -> updateMessage(chatId, old.copy(text = newText, edited = true)); editor = null } }
 
+    chatActionTarget?.let { target ->
+        AlertDialog(onDismissRequest = { chatActionTarget = null }, title = { Text(target.title, color = Ink) }, text = { Text("Действия с чатом или группой", color = Muted) }, confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = { val key = target.id.toString(); pinnedChatIds = if (pinnedChatIds.contains(key)) pinnedChatIds - key else pinnedChatIds + key; prefs.edit().putStringSet("pinned_chat_ids", pinnedChatIds).apply(); chatActionTarget = null }) { Text(if (pinnedChatIds.contains(target.id.toString())) "Открепить" else "Закрепить") }
+                TextButton(onClick = { persist(chats.filterNot { it.id == target.id }); if (activeId == target.id) activeId = null; pinnedChatIds = pinnedChatIds - target.id.toString(); prefs.edit().putStringSet("pinned_chat_ids", pinnedChatIds).apply(); chatActionTarget = null }) { Text("Удалить", color = Color(0xFFE36B78)) }
+            }
+        }, dismissButton = { TextButton(onClick = { chatActionTarget = null }) { Text("Отмена") } })
+    }
+
     if (badgeManagerOpen && isAdmin) AlertDialog(
         onDismissRequest = { badgeManagerOpen = false },
         title = { Text("Панель разработчика") },
@@ -748,6 +774,9 @@ private fun KayroMessRoot() {
             Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(badgeDeveloper, { badgeDeveloper = it }); Text("Галочка разработчика") }
             Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(badgePartner, { badgePartner = it }); Text("Значок партнёра") }
             OutlinedTextField(value = subscriptionDays, onValueChange = { subscriptionDays = it.filter(Char::isDigit).take(4) }, label = { Text("Дней подписки Plus (0 — снять)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
+            Divider()
+            Text("Начисление Grims", color = Ink, fontWeight = FontWeight.SemiBold)
+            OutlinedTextField(value = grimsTargetAmount, onValueChange = { grimsTargetAmount = it.filter(Char::isDigit).take(9) }, label = { Text("Количество Grims") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
         } },
         confirmButton = { Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             TextButton(onClick = {
@@ -756,6 +785,9 @@ private fun KayroMessRoot() {
             Button(onClick = {
                 scope.launch { try { KayroApi.grantSubscription(authToken, badgeTarget.trim(), subscriptionDays.toIntOrNull() ?: 30); Toast.makeText(context, "Подписка обновлена", Toast.LENGTH_SHORT).show() } catch (e: Exception) { Toast.makeText(context, e.message ?: "Не удалось выдать подписку", Toast.LENGTH_LONG).show() } }
             }, enabled = badgeTarget.matches(Regex("KM-[A-Z0-9]{8}"))) { Text("Выдать Plus") }
+            Button(onClick = {
+                scope.launch { try { val result = KayroApi.grantGrims(authToken, badgeTarget.trim(), grimsTargetAmount.toInt()); Toast.makeText(context, "Начислено Grims. Новый баланс: " + result.optInt("balance"), Toast.LENGTH_LONG).show() } catch (e: Exception) { Toast.makeText(context, e.message ?: "Не удалось начислить Grims", Toast.LENGTH_LONG).show() } }
+            }, enabled = badgeTarget.matches(Regex("KM-[A-Z0-9]{8}")) && (grimsTargetAmount.toIntOrNull() ?: 0) > 0) { Text("Начислить Grims") }
         } },
         dismissButton = { TextButton(onClick = { badgeManagerOpen = false }) { Text("Закрыть") } }
     )
@@ -873,7 +905,7 @@ private fun BottomNavBar(currentTab: String, onTab: (String) -> Unit) {
 }
 
 @Composable
-private fun MainListPage(title: String, items: List<KMChat>, onOpen: (KMChat) -> Unit, onCreate: () -> Unit, search: String = "", onSearch: (String) -> Unit = {}, showSearch: Boolean = false, statusLine: String = "Официальные чаты KayroMess", onContacts: () -> Unit = {}, onChannels: () -> Unit = {}) {
+private fun MainListPage(title: String, items: List<KMChat>, onOpen: (KMChat) -> Unit, onCreate: () -> Unit, search: String = "", onSearch: (String) -> Unit = {}, showSearch: Boolean = false, statusLine: String = "Официальные чаты KayroMess", onContacts: () -> Unit = {}, onChannels: () -> Unit = {}, onLongPress: (KMChat) -> Unit = {}) {
     Column(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0xFF28282D), Color(0xFF101013), Color(0xFF070708)), radius = 1050f))) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) { Text(localized(title), fontSize = 27.sp, fontWeight = FontWeight.Bold, color = Color.White); Text(localized(statusLine), fontSize = 12.sp, color = Color(0xFF9A9AA2)) }
@@ -885,14 +917,14 @@ private fun MainListPage(title: String, items: List<KMChat>, onOpen: (KMChat) ->
         }
         if (showSearch) TextField(value = search, onValueChange = onSearch, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).height(54.dp), placeholder = { Text(localized("Поиск"), color = Muted) }, singleLine = true, shape = RoundedCornerShape(16.dp), colors = TextFieldDefaults.colors(focusedContainerColor = SurfaceWhite, unfocusedContainerColor = SurfaceWhite, focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
         if (items.isEmpty()) Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) { Column(horizontalAlignment = Alignment.CenterHorizontally) { Text(localized("Пока здесь пусто"), color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 17.sp); Spacer(Modifier.height(6.dp)); Text(localized("Создай чат, группу или канал"), color = Muted, fontSize = 13.sp); Spacer(Modifier.height(16.dp)); Button(onClick = onCreate, shape = RoundedCornerShape(14.dp)) { Text(localized("Создать")) } } }
-        else LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 8.dp)) { items(items, key = { it.id }) { chat -> ChatRow(chat) { onOpen(chat) } } }
+        else LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 8.dp)) { items(items, key = { it.id }) { chat -> ChatRow(chat, onClick = { onOpen(chat) }, onLongPress = { onLongPress(chat) }) } }
     }
 }
 
 @Composable
-private fun ChatRow(chat: KMChat, onClick: () -> Unit) {
+private fun ChatRow(chat: KMChat, onClick: () -> Unit, onLongPress: () -> Unit = {}) {
     val avatarBitmap = remember(chat.avatar) { decodeAvatar(chat.avatar) }
-    Row(Modifier.fillMaxWidth().clickable { onClick() }.background(Color(0x332D2D32)).padding(horizontal = 18.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongPress).background(Color(0x332D2D32)).padding(horizontal = 18.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
         if (avatarBitmap != null) Image(avatarBitmap, contentDescription = "Аватар", modifier = Modifier.size(51.dp).clip(CircleShape), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
         else Box(Modifier.size(51.dp).clip(CircleShape).background(PaleAccent), Alignment.Center) { Text(chat.title.take(1).uppercase(), color = Accent, fontWeight = FontWeight.Bold, fontSize = 19.sp) }
         Spacer(Modifier.width(13.dp))
@@ -1987,7 +2019,7 @@ private fun MediaImage(uri: String, animated: Boolean) {
                 catch (_: Exception) { null }
             }
         }
-        if (bitmap != null) Image(bitmap!!, contentDescription = "Изображение", modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp).clip(RoundedCornerShape(10.dp)), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+        if (bitmap != null) Image(bitmap!!, contentDescription = "Изображение", modifier = Modifier.widthIn(max = 248.dp).heightIn(max = 210.dp).clip(RoundedCornerShape(10.dp)), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
         else Box(Modifier.fillMaxWidth().height(150.dp).background(Page, RoundedCornerShape(10.dp)), Alignment.Center) { Text("Загрузка фото…", color = Muted, fontSize = 11.sp) }
     } else {
         val parsed = remember(uri) { Uri.parse(uri) }
@@ -2003,7 +2035,7 @@ private fun MediaImage(uri: String, animated: Boolean) {
                     } catch (_: Exception) { setImageURI(parsed) }
                 } else setImageURI(parsed)
             }
-        }, update = { view -> if (view.drawable == null) view.setImageURI(parsed) }, modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp).clip(RoundedCornerShape(10.dp)))
+        }, update = { view -> if (view.drawable == null) view.setImageURI(parsed) }, modifier = Modifier.widthIn(max = 248.dp).heightIn(max = 210.dp).clip(RoundedCornerShape(10.dp)))
     }
     if (animated) Text("GIF", color = Muted, fontSize = 9.sp)
 }
@@ -2011,7 +2043,7 @@ private fun MediaImage(uri: String, animated: Boolean) {
 @Composable
 private fun MediaVideo(uri: String) {
     val parsed = remember(uri) { Uri.parse(uri) }
-    AndroidView(factory = { ctx -> VideoView(ctx).apply { setMediaController(MediaController(ctx)); setVideoURI(parsed); setOnPreparedListener { it.isLooping = false } } }, modifier = Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(10.dp)))
+    AndroidView(factory = { ctx -> VideoView(ctx).apply { setMediaController(MediaController(ctx)); setVideoURI(parsed); setOnPreparedListener { it.isLooping = false } } }, modifier = Modifier.widthIn(max = 248.dp).height(150.dp).clip(RoundedCornerShape(10.dp)))
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
