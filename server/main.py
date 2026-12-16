@@ -237,6 +237,15 @@ def current_user(authorization: str | None = Header(default=None)) -> sqlite3.Ro
     return user
 
 
+def collectible_usernames_for(user_id: str) -> list[str]:
+    with db() as conn:
+        rows = conn.execute(
+            "SELECT username FROM collectible_usernames WHERE user_id=? ORDER BY purchased_at",
+            (user_id,),
+        ).fetchall()
+    return [str(row["username"]) for row in rows]
+
+
 def user_json(user: sqlite3.Row) -> dict[str, Any]:
     return {
         "id": user["id"], "email": user["email"], "name": user["name"],
@@ -252,7 +261,7 @@ def user_json(user: sqlite3.Row) -> dict[str, Any]:
         "is_banned": bool(user["is_banned"]) if "is_banned" in user.keys() else False,
         "ban_reason": user["ban_reason"] if "ban_reason" in user.keys() else "",
         "grims": int(user["grims"] or 0) if "grims" in user.keys() else 0,
-        "collectible_usernames": [],
+        "collectible_usernames": collectible_usernames_for(user["id"]),
     }
 
 
