@@ -255,6 +255,7 @@ private fun KayroMessRoot() {
     var openedUserOnline by remember { mutableStateOf(false) }
     var openedUserLastSeen by remember { mutableLongStateOf(0L) }
     var showUserProfile by rememberSaveable { mutableStateOf(false) }
+    var giftRecipientId by rememberSaveable { mutableStateOf("") }
     var draft by rememberSaveable { mutableStateOf("") }
     var replyToId by rememberSaveable { mutableStateOf<Long?>(null) }
     var settingsPage by rememberSaveable { mutableStateOf("") }
@@ -523,7 +524,7 @@ private fun KayroMessRoot() {
                 BlockedAccountPage(accountBanReason, onAppeal = { appealDialogOpen = true })
             } else if (active != null) {
                 if (showUserProfile && openedUser != null) {
-                    UserProfilePage(openedUser!!, openedUserOnline, openedUserLastSeen, isAdmin, onModerate = { banDialogOpen = true }) { showUserProfile = false }
+                    UserProfilePage(openedUser!!, openedUserOnline, openedUserLastSeen, isAdmin, onModerate = { banDialogOpen = true }, onGift = { giftRecipientId = openedUser!!.optString("id"); settingsPage = "Kayro Coins" }) { showUserProfile = false }
                 } else ChatPage(
                     chat = active, draft = draft, replyToId = replyToId, deletingMessageId = deletingMessageId, peerOnline = peerOnline, peerTyping = peerTyping,
                     onDraft = {
@@ -629,6 +630,8 @@ private fun KayroMessRoot() {
                                     },
                                     onOptionClick = { settingsPage = it }
                                 )
+                                "Kayro Coins" -> EconomyPage(authToken = authToken, recipientId = giftRecipientId, onBack = { settingsPage = ""; giftRecipientId = "" })
+                                "Уведомления" -> NotificationCenterPage(authToken = authToken, onBack = { settingsPage = "" })
                                 "Звонки" -> CallsPage(onOpenChat = { chat -> activeId = chat.id }, onCall = { callDemoOpen = true })
                                 "Контакты" -> ContactsPage(chats.filter { it.kind == "Личный чат" }, onOpen = { activeId = it.id }, onAdd = { addContactOpen = true })
                                 "Каналы" -> MainListPage("Каналы", chats.filter { it.kind == "Канал" || it.kind == "Группа" }, { activeId = it.id }, { createOpen = true }, showSearch = false)
@@ -1099,7 +1102,7 @@ private fun ProfileCoverBanner(url: String, type: String, hasSubscription: Boole
 }
 
 @Composable
-private fun UserProfilePage(user: JSONObject, online: Boolean, lastSeen: Long, isAdmin: Boolean, onModerate: () -> Unit, onBack: () -> Unit) {
+private fun UserProfilePage(user: JSONObject, online: Boolean, lastSeen: Long, isAdmin: Boolean, onModerate: () -> Unit, onGift: () -> Unit, onBack: () -> Unit) {
     val clipboard = LocalClipboardManager.current
     val avatar = remember(user.optString("avatar")) { decodeAvatar(user.optString("avatar")) }
     val nicknamePhoto = remember(user.optString("nickname_photo")) { decodeAvatar(user.optString("nickname_photo")) }
@@ -1130,6 +1133,8 @@ private fun UserProfilePage(user: JSONObject, online: Boolean, lastSeen: Long, i
             }
             Text("@${user.optString("username")}", color = Accent, fontSize = 14.sp, textDecoration = TextDecoration.Underline)
             Text(status, color = if (online) Color(0xFF229B5B) else Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+            Spacer(Modifier.height(10.dp))
+            Button(onClick = onGift, shape = RoundedCornerShape(12.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent)) { Text("Подарить", color = Color.White) }
             if (user.optString("bio").isNotBlank()) Text(user.optString("bio"), color = Ink, fontSize = 14.sp, modifier = Modifier.padding(top = 15.dp))
             Spacer(Modifier.height(20.dp))
             Surface(color = Page, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
@@ -1151,6 +1156,153 @@ private fun UserProfilePage(user: JSONObject, online: Boolean, lastSeen: Long, i
                             TextButton(onClick = { clipboard.setText(AnnotatedString(user.optString("internal_number"))) }) { Text("Копировать", color = Accent) }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+
+
+@Composable
+private fun EconomyPage(authToken: String, recipientId: String, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var balance by remember { mutableIntStateOf(0) }
+    var catalog by remember { mutableStateOf(listOf<JSONObject>()) }
+    var gifts by remember { mutableStateOf(listOf<JSONObject>()) }
+    var names by remember { mutableStateOf(listOf<String>()) }
+    var username by rememberSaveable { mutableStateOf("") }
+    var loading by remember { mutableStateOf(true) }
+    var busy by remember { mutableStateOf(false) }
+    suspend fun refresh() {
+        val economy = KayroApi.economy(authToken)
+        balance = economy.optInt("balance")
+        val items = economy.optJSONArray("catalog") ?: JSONArray()
+        catalog = (0 until items.length()).map { items.getJSONObject(it) }
+        val owned = KayroApi.myGifts(authToken).optJSONArray("items") ?: JSONArray()
+        gifts = (0 until owned.length()).map { owned.getJSONObject(it) }
+        val collected = KayroApi.collectibleUsernames(authToken).optJSONArray("items") ?: JSONArray()
+        names = (0 until collected.length()).map { collected.getJSONObject(it).optString("username") }
+    }
+    LaunchedEffect(authToken) {
+        try { refresh() } catch (e: Exception) { Toast.makeText(context, e.message ?: "Не удалось загрузить Grims", Toast.LENGTH_LONG).show() }
+        loading = false
+    }
+    Column(Modifier.fillMaxSize().background(Page).verticalScroll(rememberScrollState()).padding(18.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("‹", Modifier.clickable(onClick = onBack).padding(end = 12.dp), color = Ink, fontSize = 30.sp)
+            Text("Grims", color = Ink, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.weight(1f))
+            Text("$balance G", color = Color(0xFFB9A0FF), fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        }
+        Text("Внутренняя валюта KayroMess", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp, bottom = 18.dp))
+        if (loading) CircularProgressIndicator(color = Accent)
+        Text("Подарки", color = Ink, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+        if (recipientId.isNotBlank()) Text("Получатель: $recipientId", color = Accent, fontSize = 11.sp, modifier = Modifier.padding(vertical = 6.dp))
+        catalog.forEach { gift ->
+            val key = gift.optString("gift_key")
+            Card(Modifier.fillMaxWidth().padding(vertical = 6.dp), colors = CardDefaults.cardColors(containerColor = if (darkPalette) Color(0xFF1B2638) else Color.White), shape = RoundedCornerShape(18.dp)) {
+                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    GiftArtwork(key, Modifier.size(76.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(gift.optString("title"), color = Ink, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text(gift.optString("description"), color = Muted, fontSize = 11.sp)
+                        Text(gift.optInt("price").toString() + " Grims", color = Accent, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 5.dp))
+                    }
+                    if (recipientId.isNotBlank()) Button(enabled = !busy, onClick = {
+                        busy = true
+                        scope.launch {
+                            try { KayroApi.sendGift(authToken, recipientId, key); refresh(); Toast.makeText(context, "Подарок отправлен", Toast.LENGTH_SHORT).show(); onBack() }
+                            catch (e: Exception) { Toast.makeText(context, e.message ?: "Не удалось отправить подарок", Toast.LENGTH_LONG).show() }
+                            busy = false
+                        }
+                    }) { Text("Отправить") }
+                }
+            }
+        }
+        Spacer(Modifier.height(18.dp))
+        Text("Моя коллекция", color = Ink, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+        if (gifts.isEmpty()) Text("Пока нет подарков. Полученные подарки появятся здесь.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 10.dp))
+        gifts.forEach { gift ->
+            Card(Modifier.fillMaxWidth().padding(vertical = 5.dp), colors = CardDefaults.cardColors(containerColor = if (darkPalette) Color(0xFF1B2638) else Color.White)) {
+                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    GiftArtwork(gift.optString("gift_key"), Modifier.size(58.dp))
+                    Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                        Text(gift.optString("title"), color = Ink, fontWeight = FontWeight.SemiBold)
+                        Text(if (gift.optBoolean("hidden")) "Скрыт в профиле" else "Виден в профиле", color = Muted, fontSize = 11.sp)
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        TextButton(onClick = {
+                            scope.launch { try { KayroApi.hideGift(authToken, gift.optLong("id"), !gift.optBoolean("hidden")); refresh() } catch (e: Exception) { Toast.makeText(context, e.message ?: "Ошибка", Toast.LENGTH_SHORT).show() } }
+                        }) { Text(if (gift.optBoolean("hidden")) "Показать" else "Скрыть") }
+                        TextButton(onClick = {
+                            scope.launch { try { val result = KayroApi.sellGift(authToken, gift.optLong("id")); refresh(); Toast.makeText(context, "Продано: +" + result.optInt("payout") + " Grims", Toast.LENGTH_LONG).show() } catch (e: Exception) { Toast.makeText(context, e.message ?: "Ошибка продажи", Toast.LENGTH_SHORT).show() } }
+                        }) { Text("Продать", color = Color(0xFFCE8A72)) }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(18.dp))
+        Text("Коллекционные username", color = Ink, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+        Text("Закрепи дополнительное свободное имя за аккаунтом. Стоимость — 100 Grims.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 6.dp))
+        OutlinedTextField(value = username, onValueChange = { username = it.filter { c -> c.isLetterOrDigit() || c == '_' }.take(20) }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("username") }, leadingIcon = { Text("@") })
+        Button(enabled = !busy && username.length >= 4, onClick = {
+            busy = true
+            scope.launch {
+                try { KayroApi.buyCollectibleUsername(authToken, username); username = ""; refresh(); Toast.makeText(context, "Username добавлен в коллекцию", Toast.LENGTH_SHORT).show() }
+                catch (e: Exception) { Toast.makeText(context, e.message ?: "Не удалось купить username", Toast.LENGTH_LONG).show() }
+                busy = false
+            }
+        }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) { Text("Закрепить за 100 Grims") }
+        names.forEach { Text("@" + it + "  ·  коллекционный", color = Accent, modifier = Modifier.padding(top = 7.dp)) }
+    }
+}
+
+@Composable
+private fun GiftArtwork(giftKey: String, modifier: Modifier = Modifier) {
+    val transition = rememberInfiniteTransition(label = "gift-art-$giftKey")
+    val bob by transition.animateFloat(-3f, 3f, infiniteRepeatable(tween(1300), RepeatMode.Reverse), label = "gift-bob")
+    Box(modifier.graphicsLayer { translationY = bob }.clip(RoundedCornerShape(20.dp)).background(Brush.linearGradient(if (giftKey == "plush") listOf(Color(0xFF8A6DAB), Color(0xFF382E57)) else listOf(Color(0xFF4E91A8), Color(0xFF172F4C)))), Alignment.Center) {
+        if (giftKey == "plush") {
+            Box(Modifier.size(43.dp).clip(CircleShape).background(Brush.verticalGradient(listOf(Color(0xFFF0D6C5), Color(0xFFB98578)))), Alignment.Center) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { repeat(2) { Box(Modifier.size(4.dp).clip(CircleShape).background(Color(0xFF29232A))) } }
+            }
+            Box(Modifier.offset(y = 18.dp).size(30.dp, 18.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFFB98578)))
+            Row(Modifier.offset(y = (-25).dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) { repeat(2) { Box(Modifier.size(14.dp).clip(CircleShape).background(Color(0xFFE6C5B3))) } }
+        } else {
+            Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(Brush.linearGradient(listOf(Color(0xFFE9F6FF), Color(0xFF70C8D9), Color(0xFF32718C)))).border(1.dp, Color.White.copy(alpha = .65f), RoundedCornerShape(10.dp)))
+            Box(Modifier.size(54.dp).border(1.dp, Color(0xFFBFEFFF).copy(alpha = .75f), CircleShape))
+            Box(Modifier.offset(x = 22.dp, y = (-19).dp).size(7.dp).clip(CircleShape).background(Color(0xFFE8F6FF)))
+        }
+    }
+}
+
+@Composable
+private fun NotificationCenterPage(authToken: String, onBack: () -> Unit) {
+    val context = LocalContext.current
+    var items by remember { mutableStateOf(listOf<JSONObject>()) }
+    LaunchedEffect(authToken) {
+        try {
+            val array = KayroApi.notifications(authToken).optJSONArray("items") ?: JSONArray()
+            items = (0 until array.length()).map { array.getJSONObject(it) }
+            val ids = JSONArray()
+            items.filter { it.optLong("read_at") == 0L }.forEach { ids.put(it.optLong("id")) }
+            if (ids.length() > 0) KayroApi.markNotificationsRead(authToken, ids)
+        } catch (e: Exception) { Toast.makeText(context, e.message ?: "Не удалось загрузить уведомления", Toast.LENGTH_SHORT).show() }
+    }
+    Column(Modifier.fillMaxSize().background(Page).padding(18.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("‹", Modifier.clickable(onClick = onBack).padding(end = 12.dp), color = Ink, fontSize = 30.sp)
+            Text("Уведомления", color = Ink, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        }
+        if (items.isEmpty()) Text("Пока уведомлений нет", color = Muted, modifier = Modifier.padding(top = 20.dp))
+        items.forEach { item ->
+            Card(Modifier.fillMaxWidth().padding(top = 8.dp), colors = CardDefaults.cardColors(containerColor = if (darkPalette) Color(0xFF1B2638) else Color.White)) {
+                Column(Modifier.padding(14.dp)) {
+                    Text(item.optString("title"), color = Ink, fontWeight = FontWeight.SemiBold)
+                    Text(item.optString("body"), color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
                 }
             }
         }
