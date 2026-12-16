@@ -479,8 +479,20 @@ private fun AuthField(value: String, onValueChange: (String) -> Unit, label: Str
 
 @Composable
 private fun AuthButton(text: String, busy: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    Button(onClick = onClick, modifier = Modifier.fillMaxWidth().height(52.dp), enabled = enabled && !busy, shape = RoundedCornerShape(15.dp), colors = ButtonDefaults.buttonColors(containerColor = AuthAccent, disabledContainerColor = Color(0xFF45516B))) {
-        if (busy) CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
-        else Text(text, fontWeight = FontWeight.SemiBold)
+    Button(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().height(58.dp),
+        enabled = enabled && !busy,
+        shape = RoundedCornerShape(20.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = Color(0xFFF2F2F4),
+            contentColor = Color(0xFF111115),
+            disabledContainerColor = Color(0xFF55565D),
+            disabledContentColor = Color(0xFFB7B8BE)
+        ),
+        elevation = ButtonDefaults.buttonElevation(defaultElevation = 5.dp, pressedElevation = 1.dp)
+    ) {
+        if (busy) CircularProgressIndicator(Modifier.size(20.dp), color = Color(0xFF111115), strokeWidth = 2.dp)
+        else Text(text, fontWeight = FontWeight.Bold, fontSize = 15.sp)
     }
 }
