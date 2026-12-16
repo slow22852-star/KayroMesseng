@@ -285,13 +285,11 @@ private fun KayroMessRoot() {
             appLanguage = prefs.getString("language", "ru") ?: "ru"
             prefs.edit().putBoolean("is_admin", isAdmin).apply()
             prefs.edit().putString("surname", currentProfile.optString("surname")).apply()
-            if (currentProfile.optString("avatar").isNotBlank()) {
-                profileAvatar = currentProfile.optString("avatar")
-                nicknamePhoto = currentProfile.optString("nickname_photo")
-                profileBannerUrl = currentProfile.optString("banner_url")
-                profileBannerType = currentProfile.optString("banner_type")
-                prefs.edit().putString("avatar", profileAvatar).putString("nickname_photo", nicknamePhoto).putString("profile_banner_url", profileBannerUrl).putString("profile_banner_type", profileBannerType).apply()
-            }
+            if (currentProfile.optString("avatar").isNotBlank()) profileAvatar = currentProfile.optString("avatar")
+            nicknamePhoto = currentProfile.optString("nickname_photo")
+            profileBannerUrl = currentProfile.optString("banner_url")
+            profileBannerType = currentProfile.optString("banner_type")
+            prefs.edit().putString("avatar", profileAvatar).putString("nickname_photo", nicknamePhoto).putString("profile_banner_url", profileBannerUrl).putString("profile_banner_type", profileBannerType).apply()
         } catch (_: Exception) { }
         while (true) {
             try {
@@ -470,7 +468,7 @@ private fun KayroMessRoot() {
                 resized.compress(Bitmap.CompressFormat.JPEG, 72, output)
                 val encoded = "data:image/jpeg;base64," + Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
                 if (encoded.length > 180000) throw IllegalStateException("Выбери изображение меньшего размера")
-                KayroApi.updateProfile(authToken, profileName, prefs.getString("surname", "") ?: "", profileUsername, profileAvatar, encoded)
+                KayroApi.updateProfile(authToken, profileName, prefs.getString("surname", "") ?: "", profileUsername, profileAvatar, encoded, profileBannerUrl, profileBannerType)
                 nicknamePhoto = encoded
                 prefs.edit().putString("nickname_photo", encoded).apply()
                 Toast.makeText(context, "Фото возле ника сохранено для профиля", Toast.LENGTH_SHORT).show()
@@ -485,11 +483,13 @@ private fun KayroMessRoot() {
                 if (!mime.startsWith("image/") && !mime.startsWith("video/")) throw IllegalStateException("Выбери изображение или видео")
                 val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: throw IllegalStateException("Не удалось открыть файл")
                 if (bytes.size > 12 * 1024 * 1024) throw IllegalStateException("Баннер должен быть не больше 12 МБ")
-                val uploaded = KayroApi.uploadMedia(authToken, "profile_banner", mime, bytes)
-                val path = uploaded.optString("media_url")
-                val type = uploaded.optString("media_type")
-                KayroApi.updateProfile(authToken, profileName, prefs.getString("surname", "") ?: "", profileUsername, profileAvatar, nicknamePhoto, path, type)
-                profileBannerUrl = KayroApi.absoluteMediaUrl(path)
+                val extension = when (mime.lowercase(Locale.ROOT)) { "image/png" -> "png"; "image/webp" -> "webp"; "image/gif" -> "gif"; "video/mp4" -> "mp4"; "video/webm" -> "webm"; "video/quicktime" -> "mov"; else -> "jpg" }
+                val uploaded = KayroApi.uploadMedia(authToken, "profile_banner.$extension", mime, bytes)
+                val path = uploaded.optString("media_url").takeIf { it.isNotBlank() } ?: throw IllegalStateException("Сервер не вернул адрес загруженного баннера")
+                val type = uploaded.optString("media_type").ifBlank { if (mime.startsWith("video/")) "video" else "image" }
+                val absolutePath = KayroApi.absoluteMediaUrl(path)
+                KayroApi.updateProfile(authToken, profileName, prefs.getString("surname", "") ?: "", profileUsername, profileAvatar, nicknamePhoto, absolutePath, type)
+                profileBannerUrl = absolutePath
                 profileBannerType = type
                 prefs.edit().putString("profile_banner_url", profileBannerUrl).putString("profile_banner_type", type).apply()
                 Toast.makeText(context, "Баннер Plus обновлён", Toast.LENGTH_SHORT).show()
@@ -509,7 +509,7 @@ private fun KayroMessRoot() {
                 resized.compress(Bitmap.CompressFormat.JPEG, 68, output)
                 val encoded = "data:image/jpeg;base64," + Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
                 if (encoded.length > 340000) throw IllegalStateException("Выбери изображение меньшего размера")
-                KayroApi.updateProfile(authToken, profileName, prefs.getString("surname", "") ?: "", profileUsername, encoded)
+                KayroApi.updateProfile(authToken, profileName, prefs.getString("surname", "") ?: "", profileUsername, encoded, nicknamePhoto, profileBannerUrl, profileBannerType)
                 profileAvatar = encoded
                 prefs.edit().putString("avatar", encoded).apply()
                 Toast.makeText(context, "Аватар сохранён", Toast.LENGTH_SHORT).show()
@@ -824,7 +824,7 @@ private fun KayroMessRoot() {
         prefs.edit().putString("name", n).putString("username", profileUsername).putString("bio", b).apply()
         profileEdit = false
         scope.launch {
-            try { KayroApi.updateProfile(authToken, n, prefs.getString("surname", "") ?: "", profileUsername, profileAvatar, nicknamePhoto); Toast.makeText(context, "Профиль обновлён", Toast.LENGTH_SHORT).show() }
+            try { KayroApi.updateProfile(authToken, n, prefs.getString("surname", "") ?: "", profileUsername, profileAvatar, nicknamePhoto, profileBannerUrl, profileBannerType); Toast.makeText(context, "Профиль обновлён", Toast.LENGTH_SHORT).show() }
             catch (e: Exception) { Toast.makeText(context, e.message ?: "Не удалось обновить профиль на сервере", Toast.LENGTH_LONG).show() }
         }
     }
@@ -938,70 +938,76 @@ private fun ProfilePage(name: String, username: String, bio: String, avatar: Str
     val nicknamePhotoBitmap = remember(nicknamePhoto) { decodeAvatar(nicknamePhoto) }
     Column(Modifier.fillMaxSize().background(Page).verticalScroll(rememberScrollState())) {
         Text(localized("Профиль"), Modifier.padding(start = 20.dp, top = 22.dp, bottom = 18.dp), fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Ink)
-        Column(
+        Box(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
                 .background(if (darkPalette) Color(0xFF202C40) else Color(0xFFF7F8FF))
                 .border(1.dp, if (darkPalette) Color(0xFF46516A) else Color(0xFFFFFFFF), RoundedCornerShape(28.dp))
-                .padding(22.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            ProfileCoverBanner(bannerUrl, bannerType, hasSubscription, onBannerClick)
-            Spacer(Modifier.height(14.dp))
-            Box(Modifier.size(82.dp).clip(CircleShape).background(PaleAccent).clickable { onAvatarClick() }, Alignment.Center) {
-                if (avatarBitmap != null) Image(avatarBitmap, contentDescription = "Аватар профиля", modifier = Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
-                else Image(painterResource(R.drawable.kayromess_raven_avatar), contentDescription = "Аватар KayroMess с вороном", modifier = Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
-            }
-            TextButton(onClick = onAvatarClick) { Text(localized("Изменить аватар")) }
-            Spacer(Modifier.height(4.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (nicknamePhotoBitmap != null) Image(nicknamePhotoBitmap, contentDescription = "Фотография возле ника", modifier = Modifier.size(24.dp).clip(CircleShape).clickable { onNicknamePhotoClick() }, contentScale = androidx.compose.ui.layout.ContentScale.Crop)
-                Text(name, fontSize = 19.sp, color = Ink, fontWeight = FontWeight.Bold)
-                Box(Modifier.size(24.dp).clip(CircleShape).clickable { onNicknamePhotoClick() }.background(PaleAccent), Alignment.Center) { SpriteOrText("edit_profile", "+", 13, tint = Accent) }
-                if (hasSubscription) Text("✦ PLUS", color = Color(0xFFC9B7FF), fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFF57458B).copy(alpha = 0.35f)).padding(horizontal = 6.dp, vertical = 3.dp))
-                if (developerBadge) Box(Modifier.clickable { onBadgeInfo("Разработчик KayroMess. Значок подтверждает официальный статус разработчика проекта.") }) { BadgeMark("dev") }
-                if (partnerBadge) Box(Modifier.clickable { onBadgeInfo("Партнёр KayroMess. Значок подтверждает официальный статус партнёра проекта.") }) { BadgeMark("partner") }
-            }
-            TextButton(onClick = onNicknamePhotoClick, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) { Text(if (nicknamePhotoBitmap == null) "Добавить фото возле ника" else "Изменить фото возле ника", fontSize = 11.sp) }
-            Text("@$username", color = Accent, fontSize = 13.sp)
-            Spacer(Modifier.height(14.dp))
-            PlusProfileBanner(hasSubscription = hasSubscription, onClick = { onOptionClick("KayroMess Plus") })
-            if (bio.isNotBlank()) Text(bio, color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 7.dp))
-            Spacer(Modifier.height(14.dp))
-            Surface(color = Page, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-                Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) { Text("Ваш KayroMess ID", color = Muted, fontSize = 11.sp); Text(userId, color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
-                    TextButton(onClick = onCopyId) { Text("Копировать") }
-                }
-            }
-            Text(if (serverConnected) "Твой ID доступен для поиска и добавления контактов." else "Поиск пользователей станет доступен после подключения сервера.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 9.dp))
-            Spacer(Modifier.height(10.dp))
-            Surface(color = Page, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().then(if (isAdmin) Modifier.clickable { onShowNumber() } else Modifier)) {
-                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(localized("Внутренний номер KayroMess"), color = Muted, fontSize = 11.sp)
-                        Text(if (internalNumber.isBlank()) "Номер ещё не назначен" else internalNumber, color = Ink, fontSize = 17.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+            ProfileCoverBackground(bannerUrl, bannerType, Modifier.matchParentSize(), onBannerClick)
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = onBannerClick, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 3.dp)) {
+                        Text(if (bannerUrl.isBlank()) "Добавить обложку Plus" else "Изменить обложку", fontSize = 11.sp, color = Accent)
                     }
-                    if (isAdmin) TextButton(onClick = onShowNumber) { Text(if (internalNumber.isBlank()) "Назначить номер" else "Изменить номер") }
                 }
-            }
-            Spacer(Modifier.height(10.dp))
-            Surface(color = if (hasSubscription) Color(0xFF263B49).copy(alpha = 0.72f) else Page, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth().border(1.dp, if (hasSubscription) Color(0xFF8A78D8).copy(alpha = 0.45f) else Line, RoundedCornerShape(18.dp))) {
-                Column(Modifier.padding(14.dp)) {
-                    Text(if (hasSubscription) "KAYROMESS PLUS  ·  АКТИВНА" else "KAYROMESS PLUS", color = if (hasSubscription) Color(0xFFC9B7FF) else Ink, fontWeight = FontWeight.Bold)
-                    Text(if (hasSubscription) "Расширенные возможности и оформление профиля включены." else "Открой дополнительные возможности своего профиля.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+                Box(Modifier.size(82.dp).clip(CircleShape).background(PaleAccent).clickable { onAvatarClick() }, Alignment.Center) {
+                    if (avatarBitmap != null) Image(avatarBitmap, contentDescription = "Аватар профиля", modifier = Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                    else Image(painterResource(R.drawable.kayromess_raven_avatar), contentDescription = "Аватар KayroMess с вороном", modifier = Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
                 }
-            }
-            Spacer(Modifier.height(16.dp)); OutlinedButton(onClick = onEdit, shape = RoundedCornerShape(12.dp)) { SpriteOrText("edit_profile", "✎", 17); Spacer(Modifier.width(7.dp)); Text("Изменить профиль") }
-            if (isAdmin) {
-                Spacer(Modifier.height(12.dp))
-                Button(onClick = onManageBadges, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) {
-                    Text("ПАНЕЛЬ РАЗРАБОТЧИКА")
+                TextButton(onClick = onAvatarClick) { Text(localized("Изменить аватар")) }
+                Spacer(Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (nicknamePhotoBitmap != null) Image(nicknamePhotoBitmap, contentDescription = "Фотография возле ника", modifier = Modifier.size(24.dp).clip(CircleShape).clickable { onNicknamePhotoClick() }, contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                    Text(name, fontSize = 19.sp, color = Ink, fontWeight = FontWeight.Bold)
+                    Box(Modifier.size(24.dp).clip(CircleShape).clickable { onNicknamePhotoClick() }.background(PaleAccent), Alignment.Center) { SpriteOrText("edit_profile", "+", 13, tint = Accent) }
+                    if (hasSubscription) Text("✦ PLUS", color = Color(0xFFC9B7FF), fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFF57458B).copy(alpha = 0.35f)).padding(horizontal = 6.dp, vertical = 3.dp))
+                    if (developerBadge) Box(Modifier.clickable { onBadgeInfo("Разработчик KayroMess. Значок подтверждает официальный статус разработчика проекта.") }) { BadgeMark("dev") }
+                    if (partnerBadge) Box(Modifier.clickable { onBadgeInfo("Партнёр KayroMess. Значок подтверждает официальный статус партнёра проекта.") }) { BadgeMark("partner") }
                 }
-                Text("Права владельца подтверждены сервером", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 5.dp))
-                Spacer(Modifier.height(8.dp))
-                OutlinedButton(onClick = onPublishNews, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) { Text("Опубликовать новость") }
-                Spacer(Modifier.height(7.dp))
-                OutlinedButton(onClick = onAppeals, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) { Text("Центр апелляций") }
+                TextButton(onClick = onNicknamePhotoClick, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) { Text(if (nicknamePhotoBitmap == null) "Добавить фото возле ника" else "Изменить фото возле ника", fontSize = 11.sp) }
+                Text("@$username", color = Accent, fontSize = 13.sp)
+                Spacer(Modifier.height(14.dp))
+                PlusProfileBanner(hasSubscription = hasSubscription, onClick = { onOptionClick("KayroMess Plus") })
+                if (bio.isNotBlank()) Text(bio, color = Ink, fontSize = 13.sp, modifier = Modifier.padding(top = 7.dp))
+                Spacer(Modifier.height(14.dp))
+                Surface(color = Color(0xB8090D16), contentColor = Color.White, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                    Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) { Text("Ваш KayroMess ID", color = Color(0xFFB8C0D0), fontSize = 11.sp); Text(userId, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
+                        TextButton(onClick = onCopyId) { Text("Копировать") }
+                    }
+                }
+                Text(if (serverConnected) "Твой ID доступен для поиска и добавления контактов." else "Поиск пользователей станет доступен после подключения сервера.", color = if (darkPalette) Color(0xFFBAC3D3) else Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 9.dp))
+                Spacer(Modifier.height(10.dp))
+                Surface(color = Color(0xB8090D16), contentColor = Color.White, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().then(if (isAdmin) Modifier.clickable { onShowNumber() } else Modifier)) {
+                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(localized("Внутренний номер KayroMess"), color = Color(0xFFB8C0D0), fontSize = 11.sp)
+                            Text(if (internalNumber.isBlank()) "Номер ещё не назначен" else internalNumber, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+                        }
+                        if (isAdmin) TextButton(onClick = onShowNumber) { Text(if (internalNumber.isBlank()) "Назначить номер" else "Изменить номер") }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Surface(color = if (hasSubscription) Color(0xAA263B49) else Color(0xB8090D16), contentColor = Color.White, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth().border(1.dp, if (hasSubscription) Color(0xFFB7A2FF).copy(alpha = 0.55f) else Color.White.copy(alpha = 0.14f), RoundedCornerShape(18.dp))) {
+                    Column(Modifier.padding(14.dp)) {
+                        Text(if (hasSubscription) "KAYROMESS PLUS  ·  АКТИВНА" else "KAYROMESS PLUS", color = if (hasSubscription) Color(0xFFE0D4FF) else Color.White, fontWeight = FontWeight.Bold)
+                        Text(if (hasSubscription) "Расширенные возможности и оформление профиля включены." else "Открой дополнительные возможности своего профиля.", color = Color(0xFFB8C0D0), fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+                OutlinedButton(onClick = onEdit, shape = RoundedCornerShape(12.dp)) { SpriteOrText("edit_profile", "✎", 17); Spacer(Modifier.width(7.dp)); Text("Изменить профиль") }
+                if (isAdmin) {
+                    Spacer(Modifier.height(12.dp))
+                    Button(onClick = onManageBadges, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) { Text("ПАНЕЛЬ РАЗРАБОТЧИКА") }
+                    Text("Права владельца подтверждены сервером", color = if (darkPalette) Color(0xFFB8C0D0) else Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 5.dp))
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(onClick = onPublishNews, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) { Text("Опубликовать новость") }
+                    Spacer(Modifier.height(7.dp))
+                    OutlinedButton(onClick = onAppeals, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) { Text("Центр апелляций") }
+                }
             }
         }
         Spacer(Modifier.height(12.dp))
@@ -1017,6 +1023,34 @@ private fun ProfilePage(name: String, username: String, bio: String, avatar: Str
     }
 }
 
+@Composable
+private fun ProfileCoverBackground(url: String, type: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val context = LocalContext.current
+    Box(modifier.clip(RoundedCornerShape(28.dp)).background(Brush.linearGradient(listOf(Color(0xFF202A3E), Color(0xFF121925), Color(0xFF29354A)))).clickable(onClick = onClick)) {
+        if (url.isNotBlank() && (type == "image" || type == "gif")) {
+            var bitmap by remember(url) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+            LaunchedEffect(url) {
+                bitmap = withContext(Dispatchers.IO) {
+                    try { URL(url).openStream().use { BitmapFactory.decodeStream(it)?.asImageBitmap() } } catch (_: Exception) { null }
+                }
+            }
+            if (bitmap != null) Image(bitmap!!, contentDescription = "Обложка профиля", modifier = Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+        } else if (url.isNotBlank() && type == "video") {
+            AndroidView(
+                factory = { ctx -> VideoView(ctx).apply {
+                    setVideoURI(Uri.parse(url))
+                    setOnPreparedListener { player -> player.isLooping = true; player.setVolume(0f, 0f); start() }
+                } },
+                modifier = Modifier.fillMaxSize(),
+                update = { view -> if (!view.isPlaying) view.start() }
+            )
+        } else {
+            Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF252C43), Color(0xFF121925), Color(0xFF25344A)))))
+        }
+        Box(Modifier.fillMaxSize().background(Color(0x99070B14)))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x22000000), Color(0x66000000)))))
+    }
+}
 
 @Composable
 private fun PlusProfileBanner(hasSubscription: Boolean, onClick: () -> Unit) {
