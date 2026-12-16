@@ -131,6 +131,8 @@ def init_db() -> None:
             "ALTER TABLE users ADD COLUMN partner_badge INTEGER NOT NULL DEFAULT 0",
             "ALTER TABLE users ADD COLUMN bio TEXT NOT NULL DEFAULT ''",
             "ALTER TABLE users ADD COLUMN nickname_photo TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE users ADD COLUMN banner_url TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE users ADD COLUMN banner_type TEXT NOT NULL DEFAULT ''",
             "ALTER TABLE users ADD COLUMN is_banned INTEGER NOT NULL DEFAULT 0",
             "ALTER TABLE users ADD COLUMN ban_reason TEXT NOT NULL DEFAULT ''",
             "ALTER TABLE users ADD COLUMN ban_at INTEGER NOT NULL DEFAULT 0",
@@ -223,6 +225,7 @@ def user_json(user: sqlite3.Row) -> dict[str, Any]:
         "id": user["id"], "email": user["email"], "name": user["name"],
         "surname": user["surname"], "username": user["username"],
         "avatar": user["avatar"], "nickname_photo": user["nickname_photo"] if "nickname_photo" in user.keys() else "", "bio": user["bio"] if "bio" in user.keys() else "",
+        "banner_url": user["banner_url"] if "banner_url" in user.keys() else "", "banner_type": user["banner_type"] if "banner_type" in user.keys() else "",
         "developer_badge": (bool(user["developer_badge"]) if "developer_badge" in user.keys() else False) or user["email"].lower() == ADMIN_EMAIL,
         "partner_badge": bool(user["partner_badge"]) if "partner_badge" in user.keys() else False,
         "internal_number": user["internal_number"] if "internal_number" in user.keys() else "",
@@ -240,6 +243,8 @@ def public_user_json(user: sqlite3.Row) -> dict[str, Any]:
         "username": user["username"], "avatar": user["avatar"],
         "nickname_photo": user["nickname_photo"] if "nickname_photo" in user.keys() else "",
         "bio": user["bio"] if "bio" in user.keys() else "",
+        "banner_url": user["banner_url"] if "banner_url" in user.keys() else "",
+        "banner_type": user["banner_type"] if "banner_type" in user.keys() else "",
         "developer_badge": (bool(user["developer_badge"]) if "developer_badge" in user.keys() else False) or user["email"].lower() == ADMIN_EMAIL,
         "partner_badge": bool(user["partner_badge"]) if "partner_badge" in user.keys() else False,
         "internal_number": user["internal_number"] if "internal_number" in user.keys() else "",
@@ -277,6 +282,8 @@ class UpdateProfile(BaseModel):
     username: str = Field(min_length=4, max_length=20, pattern=r"^[A-Za-z0-9_]+$")
     avatar: str = Field(default="", max_length=350000)
     nickname_photo: str = Field(default="", max_length=350000)
+    banner_url: str = Field(default="", max_length=500)
+    banner_type: str = Field(default="", max_length=10)
 
 
 class NewsPost(BaseModel):
@@ -400,8 +407,8 @@ def profile_update(data: UpdateProfile, user=Depends(current_user)):
         raise HTTPException(status_code=422, detail="Username: 4–20 символов, только латиница, цифры и _")
     try:
         with db() as conn:
-            conn.execute("UPDATE users SET name=?,surname=?,username=?,avatar=?,nickname_photo=? WHERE id=?",
-                         (data.name.strip(), data.surname.strip(), username, data.avatar.strip(), data.nickname_photo.strip(), user["id"]))
+            conn.execute("UPDATE users SET name=?,surname=?,username=?,avatar=?,nickname_photo=?,banner_url=?,banner_type=? WHERE id=?",
+                         (data.name.strip(), data.surname.strip(), username, data.avatar.strip(), data.nickname_photo.strip(), data.banner_url.strip(), data.banner_type.strip() if data.banner_url.strip() else "", user["id"]))
             updated = conn.execute("SELECT * FROM users WHERE id=?", (user["id"],)).fetchone()
     except sqlite3.IntegrityError:
         raise HTTPException(status_code=409, detail="Имя пользователя уже занято")
