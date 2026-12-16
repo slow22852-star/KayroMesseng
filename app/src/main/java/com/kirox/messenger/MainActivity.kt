@@ -696,11 +696,40 @@ private fun KayroMessRoot() {
         }
     }
 
-    if (createOpen) CreateChatSheet(onDismiss = { createOpen = false }) { title, kind ->
-        val newChat = KMChat(System.currentTimeMillis(), title, kind, if (kind == "Канал") "Новый канал" else "Недавно создано")
-        persist(listOf(newChat) + chats)
-        createOpen = false
-        activeId = newChat.id
+    if (createOpen) CreateChatSheet(onDismiss = { createOpen = false }, onJoin = { code ->
+        scope.launch {
+            try {
+                val result = KayroApi.joinGroup(authToken, code)
+                val group = result.optJSONObject("group") ?: JSONObject()
+                val gid = group.optString("id")
+                val item = KMChat(System.currentTimeMillis(), group.optString("title"), "Группа", "GROUP: " + gid)
+                persist(listOf(item) + chats.filterNot { it.subtitle.contains(gid) })
+                createOpen = false
+                activeId = item.id
+                Toast.makeText(context, "Ты вступил в группу", Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) { Toast.makeText(context, e.message ?: "Не удалось вступить", Toast.LENGTH_LONG).show() }
+        }
+    }) { title, kind ->
+        if (kind == "Группа") {
+            scope.launch {
+                try {
+                    val result = KayroApi.createGroup(authToken, title)
+                    val group = result.optJSONObject("group") ?: JSONObject()
+                    val gid = group.optString("id")
+                    val item = KMChat(System.currentTimeMillis(), title, "Группа", "GROUP: " + gid)
+                    persist(listOf(item) + chats)
+                    clipboard.setText(AnnotatedString(group.optString("invite_url")))
+                    Toast.makeText(context, "Группа создана. Ссылка-приглашение скопирована.", Toast.LENGTH_LONG).show()
+                    createOpen = false
+                    activeId = item.id
+                } catch (e: Exception) { Toast.makeText(context, e.message ?: "Не удалось создать группу", Toast.LENGTH_LONG).show() }
+            }
+        } else {
+            val item = KMChat(System.currentTimeMillis(), title, kind, if (kind == "Канал") "Новый канал" else "Недавно создано")
+            persist(listOf(item) + chats)
+            createOpen = false
+            activeId = item.id
+        }
     }
 
     selectedMessage?.let { (chatId, message) ->
@@ -2106,15 +2135,19 @@ private fun ForwardPickerSheet(chats: List<KMChat>, onDismiss: () -> Unit, onSel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CreateChatSheet(onDismiss: () -> Unit, onCreate: (String, String) -> Unit) {
+private fun CreateChatSheet(onDismiss: () -> Unit, onJoin: (String) -> Unit, onCreate: (String, String) -> Unit) {
     var title by remember { mutableStateOf("") }; var kind by remember { mutableStateOf("Личный чат") }
+    var inviteCode by remember { mutableStateOf("") }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = SurfaceWhite) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
             Text("Создать", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Ink); Spacer(Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf("Личный чат", "Группа", "Канал").forEach { option -> FilterChip(selected = kind == option, onClick = { kind = option }, label = { Text(option) }) } }
             Spacer(Modifier.height(12.dp)); OutlinedTextField(value = title, onValueChange = { title = it }, modifier = Modifier.fillMaxWidth(), label = { Text(if (kind == "Личный чат") "Имя контакта" else "Название") }, singleLine = true, shape = RoundedCornerShape(14.dp))
             Spacer(Modifier.height(16.dp)); Button(onClick = { if (title.isNotBlank()) onCreate(title.trim(), kind) }, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp), enabled = title.isNotBlank()) { Text("Создать $kind") }
-            Spacer(Modifier.height(10.dp)); Text("Чаты, группы и каналы пока создаются локально на этом устройстве.", color = Muted, fontSize = 11.sp)
+            HorizontalDivider(color = Line, modifier = Modifier.padding(vertical = 14.dp))
+            Text("Вступить в группу", color = Ink, fontWeight = FontWeight.SemiBold)
+            OutlinedTextField(value = inviteCode, onValueChange = { inviteCode = it.trim().take(80) }, modifier = Modifier.fillMaxWidth(), label = { Text("Код приглашения или ссылка") }, singleLine = true)
+            Button(onClick = { val code = Regex("/join/([A-Za-z0-9_-]+)").find(inviteCode)?.groupValues?.get(1) ?: inviteCode; onJoin(code) }, enabled = inviteCode.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Посмотреть и вступить") }
         }
     }
 }
