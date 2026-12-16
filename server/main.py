@@ -708,28 +708,36 @@ def send_message(data: SendMessage, user=Depends(current_user)):
     if recipient_id == user["id"]:
         raise HTTPException(status_code=400, detail="Нельзя отправить сообщение самому себе")
     with db() as conn:
-        recipient = conn.execute("SELECT id,is_banned FROM users WHERE id=?", (recipient_id,)).fetchone()
-        if not recipient:
-            raise HTTPException(status_code=404, detail="Получатель не найден")
         if bool(user["is_banned"]):
             raise HTTPException(status_code=403, detail="Аккаунт заблокирован. Подай апелляцию в приложении.")
-        if bool(recipient["is_banned"]):
-            raise HTTPException(status_code=403, detail="Аккаунт получателя заблокирован")
+        group = conn.execute("SELECT id,title FROM km_groups WHERE id=?", (recipient_id,)).fetchone() if recipient_id.startswith("GR-") else None
+        if group:
+            member = conn.execute("SELECT 1 FROM km_group_members WHERE group_id=? AND user_id=?", (recipient_id,user["id"])).fetchone()
+            if not member:
+                raise HTTPException(status_code=403, detail="Ты не состоишь в этой группе")
+            recipients = conn.execute("SELECT user_id FROM km_group_members WHERE group_id=? AND user_id<>?", (recipient_id,user["id"])).fetchall()
+        else:
+            recipient = conn.execute("SELECT id,is_banned FROM users WHERE id=?", (recipient_id,)).fetchone()
+            if not recipient:
+                raise HTTPException(status_code=404, detail="Получатель не найден")
+            if bool(recipient["is_banned"]):
+                raise HTTPException(status_code=403, detail="Аккаунт получателя заблокирован")
+            recipients = [recipient]
         reply_to_id = data.reply_to_id
         if reply_to_id is not None:
-            reply = conn.execute(
-                "SELECT id FROM messages WHERE id=? AND ((sender_id=? AND recipient_id=?) OR (sender_id=? AND recipient_id=?))",
-                (reply_to_id, user["id"], recipient_id, recipient_id, user["id"]),
-            ).fetchone()
+            reply = conn.execute("SELECT id FROM messages WHERE id=? AND recipient_id=?", (reply_to_id,recipient_id)).fetchone()
             if not reply:
                 raise HTTPException(status_code=404, detail="Сообщение для ответа не найдено")
         cursor = conn.execute(
             "INSERT INTO messages(sender_id,recipient_id,text,created_at,reply_to_id,media_url,media_type,caption) VALUES(?,?,?,?,?,?,?,?)",
-            (user["id"], recipient_id, message_text, int(time.time()), reply_to_id, data.media_url, data.media_type, data.caption.strip()),
+            (user["id"],recipient_id,message_text,int(time.time()),reply_to_id,data.media_url,data.media_type,data.caption.strip()),
         )
         row = conn.execute("SELECT * FROM messages WHERE id=?", (cursor.lastrowid,)).fetchone()
-        add_notification(conn, recipient_id, "message", "Новое сообщение", "Тебе пришло новое сообщение.", {"sender_id": user["id"], "message_id": int(cursor.lastrowid)})
-    return {"ok": True, "message": dict(row)}
+        for target in recipients:
+            target_id = target["user_id"] if group else target["id"]
+            body = "Новое сообщение в группе " + group["title"] if group else "Тебе пришло новое сообщение."
+            add_notification(conn,target_id,"message","Новое сообщение",body,{"sender_id":user["id"],"message_id":int(cursor.lastrowid),"group_id":recipient_id if group else ""})
+    return {"ok":True,"message":dict(row)}
 
 
 @app.get("/api/messages/{peer_id}")
@@ -738,23 +746,30 @@ def get_messages(peer_id: str, after_id: int = 0, user=Depends(current_user)):
     if peer_id == user["id"]:
         raise HTTPException(status_code=400, detail="Неверный собеседник")
     with db() as conn:
-        peer = conn.execute("SELECT id FROM users WHERE id=?", (peer_id,)).fetchone()
-        if not peer:
-            raise HTTPException(status_code=404, detail="Собеседник не найден")
-        rows = conn.execute(
-            """
-            SELECT m.id, m.sender_id, m.recipient_id, m.text, m.created_at,
-                   m.reaction, m.caption, m.read_at, m.reply_to_id, m.media_url, m.media_type, m.gift_id, m.gift_key,
-                   COALESCE((SELECT r.text FROM messages r WHERE r.id=m.reply_to_id), '') AS reply_preview
-            FROM messages m
-            WHERE ((m.sender_id=? AND m.recipient_id=?) OR (m.sender_id=? AND m.recipient_id=?))
-              AND m.id>?
-            ORDER BY m.id ASC
-            LIMIT 500
-            """,
-            (user["id"], peer_id, peer_id, user["id"], max(0, after_id)),
-        ).fetchall()
-    return {"ok": True, "items": [dict(row) for row in rows]}
+        group = conn.execute("SELECT id FROM km_groups WHERE id=?", (peer_id,)).fetchone() if peer_id.startswith("GR-") else None
+        if group:
+            member = conn.execute("SELECT 1 FROM km_group_members WHERE group_id=? AND user_id=?", (peer_id,user["id"])).fetchone()
+            if not member:
+                raise HTTPException(status_code=403, detail="Ты не состоишь в этой группе")
+            rows = conn.execute("""
+                SELECT m.id,m.sender_id,m.recipient_id,m.text,m.created_at,m.reaction,m.caption,m.read_at,m.reply_to_id,m.media_url,m.media_type,m.gift_id,m.gift_key,
+                       COALESCE((SELECT r.text FROM messages r WHERE r.id=m.reply_to_id),'') AS reply_preview,
+                       COALESCE(u.name,'Участник') AS sender_name
+                FROM messages m LEFT JOIN users u ON u.id=m.sender_id
+                WHERE m.recipient_id=? AND m.id>? ORDER BY m.id ASC LIMIT 500
+            """,(peer_id,max(0,after_id))).fetchall()
+        else:
+            peer = conn.execute("SELECT id FROM users WHERE id=?", (peer_id,)).fetchone()
+            if not peer:
+                raise HTTPException(status_code=404, detail="Собеседник не найден")
+            rows = conn.execute("""
+                SELECT m.id,m.sender_id,m.recipient_id,m.text,m.created_at,m.reaction,m.caption,m.read_at,m.reply_to_id,m.media_url,m.media_type,m.gift_id,m.gift_key,
+                       COALESCE((SELECT r.text FROM messages r WHERE r.id=m.reply_to_id),'') AS reply_preview
+                FROM messages m
+                WHERE ((m.sender_id=? AND m.recipient_id=?) OR (m.sender_id=? AND m.recipient_id=?)) AND m.id>?
+                ORDER BY m.id ASC LIMIT 500
+            """,(user["id"],peer_id,peer_id,user["id"],max(0,after_id))).fetchall()
+    return {"ok":True,"items":[dict(row) for row in rows]}
 
 
 @app.post("/api/messages/{message_id}/delete")
