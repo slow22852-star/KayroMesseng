@@ -371,8 +371,8 @@ private fun KayroMessRoot() {
 
     LaunchedEffect(authToken, activeId) {
         val selected = chats.firstOrNull { it.id == activeId }
-        val peerId = selected?.let { Regex("ID:\\s*(KM-[A-Z0-9]{8})").find(it.subtitle)?.groupValues?.get(1) }
-        if (selected?.kind == "Личный чат" && peerId != null) {
+        val peerId = selected?.let { if (it.subtitle.contains("GROUP:")) it.subtitle.substringAfter("GROUP:").trim() else Regex("ID:\\s*(KM-[A-Z0-9]{8})").find(it.subtitle)?.groupValues?.get(1) }
+        if ((selected?.kind == "Личный чат" || selected?.kind == "Группа") && peerId != null) {
             var presenceCounter = 0
             while (true) {
                 try {
@@ -417,8 +417,8 @@ private fun KayroMessRoot() {
     fun sendMessage(text: String) {
         val target = chats.firstOrNull { it.id == activeId } ?: return
         if (text.isBlank()) return
-        val recipientId = Regex("ID:\\s*(KM-[A-Z0-9]{8})").find(target.subtitle)?.groupValues?.get(1)
-        if (target.kind == "Личный чат" && recipientId != null) {
+        val recipientId = if (target.subtitle.contains("GROUP:")) target.subtitle.substringAfter("GROUP:").trim() else Regex("ID:\\s*(KM-[A-Z0-9]{8})").find(target.subtitle)?.groupValues?.get(1)
+        if ((target.kind == "Личный чат" || target.kind == "Группа") && recipientId != null) {
             scope.launch {
                 try {
                     val response = KayroApi.sendMessage(authToken, recipientId, text.trim(), replyToId)
@@ -450,8 +450,8 @@ private fun KayroMessRoot() {
                 val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                     ?: throw IllegalStateException("Не удалось прочитать файл")
                 if (bytes.size > 12 * 1024 * 1024) throw IllegalStateException("Максимальный размер файла — 12 МБ")
-                val peerId = Regex("ID:\\s*(KM-[A-Z0-9]{8})").find(target.subtitle)?.groupValues?.get(1)
-                if (target.kind == "Личный чат" && peerId != null) {
+                val peerId = if (target.subtitle.contains("GROUP:")) target.subtitle.substringAfter("GROUP:").trim() else Regex("ID:\\s*(KM-[A-Z0-9]{8})").find(target.subtitle)?.groupValues?.get(1)
+                if ((target.kind == "Личный чат" || target.kind == "Группа") && peerId != null) {
                     val uploaded = KayroApi.uploadMedia(authToken, "upload", mime, bytes)
                     val mediaPath = uploaded.optString("media_url")
                     val mediaType = uploaded.optString("media_type", type)
