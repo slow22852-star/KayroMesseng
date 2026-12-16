@@ -633,6 +633,14 @@ private fun KayroMessRoot() {
                             } catch (e: Exception) { Toast.makeText(context, e.message ?: "Не удалось открыть группу", Toast.LENGTH_LONG).show() }
                         }
                     },
+                    onGroupInviteClick = { code ->
+                        scope.launch {
+                            try {
+                                val result = KayroApi.previewGroupInvite(authToken, code)
+                                groupInvitePreview = (result.optJSONObject("group") ?: JSONObject()).put("invite_code", code)
+                            } catch (e: Exception) { Toast.makeText(context, e.message ?: "Ссылка группы недействительна", Toast.LENGTH_LONG).show() }
+                        }
+                    },
                     onUsernameClick = { username ->
                         scope.launch {
                             try {
