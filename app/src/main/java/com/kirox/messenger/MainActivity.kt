@@ -1044,13 +1044,13 @@ private fun PlusProfileBanner(hasSubscription: Boolean, onClick: () -> Unit) {
 
 
 @Composable
-private fun ProfileCoverBanner(url: String, type: String, hasSubscription: Boolean, onClick: () -> Unit) {
+private fun ProfileCoverBanner(url: String, type: String, hasSubscription: Boolean, onClick: () -> Unit, editable: Boolean = true) {
     val shape = RoundedCornerShape(20.dp)
     Box(
         Modifier.fillMaxWidth().height(132.dp).clip(shape)
             .background(Brush.linearGradient(listOf(Color(0xFF25283D), Color(0xFF283D50), Color(0xFF1B2939))))
             .border(1.dp, Color.White.copy(alpha = 0.18f), shape)
-            .clickable(onClick = onClick)
+            .clickable(enabled = editable, onClick = onClick)
     ) {
         if (url.isNotBlank() && (type == "image" || type == "gif")) {
             MediaImage(url, type == "gif")
@@ -1070,9 +1070,9 @@ private fun ProfileCoverBanner(url: String, type: String, hasSubscription: Boole
         ) {
             Column(Modifier.weight(1f)) {
                 Text(if (url.isNotBlank()) "ОБЛОЖКА ПРОФИЛЯ" else "KAYROMESS PLUS", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                Text(if (hasSubscription) "Фото или видео · видят посетители профиля" else "Баннер доступен с подпиской Plus", color = Color.White.copy(alpha = 0.78f), fontSize = 10.sp)
+                Text(if (!editable) "Фото или видео профиля" else if (hasSubscription) "Фото или видео · видят посетители профиля" else "Баннер доступен с подпиской Plus", color = Color.White.copy(alpha = 0.78f), fontSize = 10.sp)
             }
-            Text(if (url.isNotBlank()) "Изменить" else "Добавить", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+            if (editable) Text(if (url.isNotBlank()) "Изменить" else "Добавить", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.16f)).padding(horizontal = 10.dp, vertical = 7.dp))
         }
     }
@@ -1092,7 +1092,9 @@ private fun UserProfilePage(user: JSONObject, online: Boolean, lastSeen: Long, i
             Spacer(Modifier.weight(1f))
             if (isAdmin && user.optString("id").isNotBlank()) TextButton(onClick = onModerate) { Text("⋯", fontSize = 25.sp, color = Ink) }
         }
-        Column(Modifier.fillMaxWidth().background(SurfaceWhite).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxWidth().background(SurfaceWhite).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            ProfileCoverBanner(user.optString("banner_url"), user.optString("banner_type"), user.optBoolean("has_subscription"), {}, editable = false)
+            Spacer(Modifier.height(16.dp))
             Box(Modifier.size(104.dp), Alignment.BottomEnd) {
                 if (avatar != null) Image(avatar, contentDescription = "Аватар пользователя", modifier = Modifier.fillMaxSize().clip(CircleShape), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
                 else Box(Modifier.fillMaxSize().clip(CircleShape).background(PaleAccent), Alignment.Center) { Text(fullName.take(1).uppercase(), color = Accent, fontSize = 36.sp, fontWeight = FontWeight.Bold) }
