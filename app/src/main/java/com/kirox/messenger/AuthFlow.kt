@@ -121,6 +121,10 @@ internal object KayroApi {
     suspend fun grantSubscription(token: String, userId: String, days: Int) =
         post("/api/admin/subscription/$userId", JSONObject().put("days", days), token)
     suspend fun economy(token: String) = get("/api/economy", token)
+    suspend fun createGroup(token: String, title: String) = post("/api/groups", JSONObject().put("title", title), token)
+    suspend fun groups(token: String) = get("/api/groups", token)
+    suspend fun previewGroupInvite(token: String, code: String) = get("/api/groups/invite/$code", token)
+    suspend fun joinGroup(token: String, code: String) = post("/api/groups/join", JSONObject().put("invite_code", code), token)
     suspend fun myGifts(token: String) = get("/api/gifts/mine", token)
     suspend fun giftsForUser(token: String, userId: String) = get("/api/users/$userId/gifts", token)
     suspend fun sendGift(token: String, recipientId: String, giftKey: String) =
