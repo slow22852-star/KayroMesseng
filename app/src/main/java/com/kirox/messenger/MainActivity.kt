@@ -543,7 +543,7 @@ private fun KayroMessRoot() {
                 BlockedAccountPage(accountBanReason, onAppeal = { appealDialogOpen = true })
             } else if (active != null) {
                 if (showUserProfile && openedUser != null) {
-                    UserProfilePage(authToken, openedUser!!, openedUserOnline, openedUserLastSeen, isAdmin, onModerate = { banDialogOpen = true }, onGift = { giftRecipientId = openedUser!!.optString("id"); settingsPage = "Kayro Coins" }) { showUserProfile = false }
+                    UserProfilePage(authToken, openedUser!!, openedUserOnline, openedUserLastSeen, isAdmin, onModerate = { banDialogOpen = true }, onGift = { giftRecipientId = openedUser!!.optString("id"); activeId = null; settingsPage = "Kayro Coins" }) { showUserProfile = false }
                 } else ChatPage(
                     chat = active, draft = draft, replyToId = replyToId, deletingMessageId = deletingMessageId, peerOnline = peerOnline, peerTyping = peerTyping,
                     onDraft = {
