@@ -292,7 +292,7 @@ internal fun AuthFlowScreen(onAuthenticated: (String, String, String, String, St
                             }
                             Spacer(Modifier.height(22.dp))
                             AuthButton(
-                                if (introPage == 2) "Создать аккаунт" else "Далее",
+                                when (introPage) { 0 -> "Создать аккаунт"; 1 -> "Далее"; else -> "Продолжить" },
                                 false, true
                             ) {
                                 if (introPage < 2) introPage++ else stage = "email"
