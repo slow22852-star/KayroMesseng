@@ -153,6 +153,16 @@ data class KMChat(
 )
 
 class MainActivity : ComponentActivity() {
+    private fun saveInviteFromIntent(source: android.content.Intent?) {
+        val uri = source?.data ?: return
+        val code = uri.lastPathSegment?.takeIf { uri.host == "kayromesseng.freesrv.com" && uri.path?.startsWith("/join/") == true } ?: return
+        getSharedPreferences("kayromess_v2", Context.MODE_PRIVATE).edit().putString("pending_group_invite", code).apply()
+    }
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        saveInviteFromIntent(intent)
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         darkPalette = true
@@ -234,6 +244,19 @@ private fun KayroMessRoot() {
     var grimsTargetAmount by rememberSaveable { mutableStateOf("1000") }
     var chatActionTarget by remember { mutableStateOf<KMChat?>(null) }
     var groupInvitePreview by remember { mutableStateOf<JSONObject?>(null) }
+    LaunchedEffect(authToken) {
+        val pending = prefs.getString("pending_group_invite", "").orEmpty()
+        if (authToken.isNotBlank() && pending.isNotBlank()) {
+            try {
+                val result = KayroApi.previewGroupInvite(authToken, pending)
+                groupInvitePreview = (result.optJSONObject("group") ?: JSONObject()).put("invite_code", pending)
+                prefs.edit().remove("pending_group_invite").apply()
+            } catch (e: Exception) {
+                prefs.edit().remove("pending_group_invite").apply()
+                Toast.makeText(context, e.message ?: "Приглашение недействительно", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
     var pinnedChatIds by remember { mutableStateOf(prefs.getStringSet("pinned_chat_ids", emptySet())?.toSet() ?: emptySet()) }
     var badgeDeveloper by remember { mutableStateOf(false) }
     var badgePartner by remember { mutableStateOf(false) }
