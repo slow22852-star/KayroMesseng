@@ -213,7 +213,9 @@ private fun KayroMessRoot() {
                 prefs.edit().putBoolean("service_channel_migrated", true).apply()
             }
         } else saved
-        mutableStateOf(initial)
+        val withFavorites = if (initial.any { it.id == -700L }) initial else initial + KMChat(-700L, "Избранное", "Избранное", "Личные заметки")
+        saveChats(prefs, withFavorites)
+        mutableStateOf(withFavorites)
     }
     var onlineCount by remember { mutableIntStateOf(0) }
     var serverConnected by remember { mutableStateOf(false) }
@@ -245,6 +247,7 @@ private fun KayroMessRoot() {
     var grimsTargetAmount by rememberSaveable { mutableStateOf("1000") }
     var chatActionTarget by remember { mutableStateOf<KMChat?>(null) }
     var groupInvitePreview by remember { mutableStateOf<JSONObject?>(null) }
+    var groupDetails by remember { mutableStateOf<JSONObject?>(null) }
     LaunchedEffect(authToken) {
         val pending = prefs.getString("pending_group_invite", "").orEmpty()
         if (authToken.isNotBlank() && pending.isNotBlank()) {
@@ -612,6 +615,7 @@ private fun KayroMessRoot() {
                     onCallTap = { callDemoOpen = true },
                     onTitleTap = {
                         val peerId = Regex("ID:\\s*(KM-[A-Z0-9]{8})").find(active.subtitle)?.groupValues?.get(1)
+                        val groupId = if (active.subtitle.contains("GROUP:")) active.subtitle.substringAfter("GROUP:").trim() else null
                         if (peerId != null) scope.launch {
                             try {
                                 val user = KayroApi.lookupUser(authToken, peerId).optJSONObject("user") ?: JSONObject()
@@ -621,6 +625,12 @@ private fun KayroMessRoot() {
                                 openedUserLastSeen = presence.optLong("last_seen")
                                 showUserProfile = true
                             } catch (e: Exception) { Toast.makeText(context, e.message ?: "Не удалось открыть профиль", Toast.LENGTH_SHORT).show() }
+                        } else if (groupId != null) scope.launch {
+                            try {
+                                val rows = KayroApi.groups(authToken).optJSONArray("items") ?: JSONArray()
+                                groupDetails = (0 until rows.length()).map { rows.getJSONObject(it) }.firstOrNull { it.optString("id") == groupId }
+                                    ?: throw IllegalStateException("Не удалось загрузить информацию о группе")
+                            } catch (e: Exception) { Toast.makeText(context, e.message ?: "Не удалось открыть группу", Toast.LENGTH_LONG).show() }
                         }
                     },
                     onUsernameClick = { username ->
@@ -814,6 +824,24 @@ private fun KayroMessRoot() {
     }
 
     editor?.let { (chatId, old) -> EditMessageDialog(old.text, onDismiss = { editor = null }) { newText -> updateMessage(chatId, old.copy(text = newText, edited = true)); editor = null } }
+
+    groupDetails?.let { group ->
+        val inviteUrl = "https://kayromesseng.freesrv.com/join/" + group.optString("invite_code")
+        AlertDialog(
+            onDismissRequest = { groupDetails = null },
+            title = { Text(group.optString("title"), color = Ink) },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Группа KayroMess · " + group.optInt("members") + " участников", color = Muted)
+                Text(inviteUrl, color = Accent, fontSize = 12.sp)
+                Text("Отправь эту ссылку, чтобы пригласить участников.", color = Muted, fontSize = 12.sp)
+            } },
+            confirmButton = { TextButton(onClick = {
+                clipboard.setText(AnnotatedString(inviteUrl))
+                Toast.makeText(context, "Ссылка группы скопирована", Toast.LENGTH_SHORT).show()
+            }) { Text("Копировать ссылку") } },
+            dismissButton = { TextButton(onClick = { groupDetails = null }) { Text("Закрыть") } }
+        )
+    }
 
     groupInvitePreview?.let { preview ->
         AlertDialog(
@@ -1774,7 +1802,7 @@ private fun SettingChoice(title: String, selected: Boolean, onClick: () -> Unit)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ChatPage(chat: KMChat, draft: String, replyToId: Long?, deletingMessageId: Long?, peerOnline: Boolean, peerTyping: Boolean, onDraft: (String) -> Unit, onBack: () -> Unit, onSend: () -> Unit, onMessageTap: (KMMessage) -> Unit, onQuickReact: (KMMessage) -> Unit, onSwipeReply: (KMMessage) -> Unit, onCancelReply: () -> Unit, onReplyJump: (Long) -> Unit, onPickImage: () -> Unit, onPickVideo: () -> Unit, onPickGif: () -> Unit, onSendVoice: (Uri) -> Unit, onOpenStickers: () -> Unit, onSendSticker: (String) -> Unit, onCallTap: () -> Unit, onTitleTap: () -> Unit, onUsernameClick: (String) -> Unit) {
+private fun ChatPage(chat: KMChat, draft: String, replyToId: Long?, deletingMessageId: Long?, peerOnline: Boolean, peerTyping: Boolean, onDraft: (String) -> Unit, onBack: () -> Unit, onSend: () -> Unit, onMessageTap: (KMMessage) -> Unit, onQuickReact: (KMMessage) -> Unit, onSwipeReply: (KMMessage) -> Unit, onCancelReply: () -> Unit, onReplyJump: (Long) -> Unit, onPickImage: () -> Unit, onPickVideo: () -> Unit, onPickGif: () -> Unit, onSendVoice: (Uri) -> Unit, onOpenStickers: () -> Unit, onSendSticker: (String) -> Unit, onCallTap: () -> Unit, onTitleTap: () -> Unit, onUsernameClick: (String) -> Unit, onGroupInviteClick: (String) -> Unit) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var showAttach by remember { mutableStateOf(false) }
@@ -1865,7 +1893,7 @@ private fun ChatPage(chat: KMChat, draft: String, replyToId: Long?, deletingMess
                     enter = fadeIn(tween(190)) + slideInHorizontally(tween(190)) { if (message.mine) it / 4 else -it / 4 } + androidx.compose.animation.scaleIn(tween(170), initialScale = 0.96f),
                     exit = fadeOut(tween(150)) + androidx.compose.animation.scaleOut(tween(150), targetScale = 0.96f)
                 ) {
-                MessageBubble(message, highlighted = highlightedId == message.id, onTap = { onMessageTap(message) }, onDoubleTap = { onQuickReact(message) }, onSwipeReply = { onSwipeReply(message) }, onUsernameClick = onUsernameClick, onReplyTap = {
+                MessageBubble(message, highlighted = highlightedId == message.id, onTap = { onMessageTap(message) }, onDoubleTap = { onQuickReact(message) }, onSwipeReply = { onSwipeReply(message) }, onUsernameClick = onUsernameClick, onGroupInviteClick = onGroupInviteClick, onReplyTap = {
                     val index = chat.messages.indexOfFirst { it.id == message.replyToId }
                     if (index >= 0) scope.launch { listState.animateScrollToItem(index); highlightedId = message.replyToId; delay(900); highlightedId = null }
                 })
@@ -1902,7 +1930,7 @@ private fun ChatPage(chat: KMChat, draft: String, replyToId: Long?, deletingMess
 }
 
 @Composable
-private fun MessageBubble(message: KMMessage, highlighted: Boolean, onTap: () -> Unit, onDoubleTap: () -> Unit, onSwipeReply: () -> Unit, onUsernameClick: (String) -> Unit, onReplyTap: () -> Unit) {
+private fun MessageBubble(message: KMMessage, highlighted: Boolean, onTap: () -> Unit, onDoubleTap: () -> Unit, onSwipeReply: () -> Unit, onUsernameClick: (String) -> Unit, onGroupInviteClick: (String) -> Unit, onReplyTap: () -> Unit) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (message.mine) Alignment.End else Alignment.Start) {
         Column(
             Modifier.widthIn(max = 300.dp)
@@ -1944,23 +1972,31 @@ private fun MessageBubble(message: KMMessage, highlighted: Boolean, onTap: () ->
             if (message.text.isNotBlank() && message.mediaType != "sticker") {
                 val richText = buildAnnotatedString {
                     val regex = Regex("@([A-Za-z0-9_]{4,20})")
+                    val groupRegex = Regex("https://kayromesseng\\.freesrv\\.com/join/([A-Za-z0-9_-]+)", RegexOption.IGNORE_CASE)
+                    val matches = (regex.findAll(message.text).map { Triple(it.range.first, it.range.last + 1, "username" to it.groupValues[1]) } +
+                        groupRegex.findAll(message.text).map { Triple(it.range.first, it.range.last + 1, "group_invite" to it.groupValues[1]) }).sortedBy { it.first }
                     var cursor = 0
-                    regex.findAll(message.text).forEach { match ->
-                        append(message.text.substring(cursor, match.range.first))
-                        pushStringAnnotation(tag = "username", annotation = match.groupValues[1])
-                        withStyle(SpanStyle(color = Accent, textDecoration = TextDecoration.Underline)) { append(match.value) }
-                        pop()
-                        cursor = match.range.last + 1
+                    matches.forEach { (start, end, annotation) ->
+                        if (start >= cursor) {
+                            append(message.text.substring(cursor, start))
+                            pushStringAnnotation(tag = annotation.first, annotation = annotation.second)
+                            withStyle(SpanStyle(color = Accent, textDecoration = TextDecoration.Underline, fontWeight = FontWeight.SemiBold)) { append(message.text.substring(start, end)) }
+                            pop()
+                            cursor = end
+                        }
                     }
                     append(message.text.substring(cursor))
                 }
-                if (message.animateText && message.mine) {
+                if (message.animateText && message.mine && !message.text.contains("/join/")) {
                     AnimatedTypingText(message.text, richText, onUsernameClick)
                 } else {
                     ClickableText(
                         text = richText,
                         style = androidx.compose.ui.text.TextStyle(color = if (message.mine) Color(0xFF17171A) else Color.White, fontSize = 15.sp, lineHeight = 20.sp),
-                        onClick = { offset -> richText.getStringAnnotations("username", offset, offset).firstOrNull()?.let { onUsernameClick(it.item) } }
+                        onClick = { offset ->
+                            richText.getStringAnnotations("username", offset, offset).firstOrNull()?.let { onUsernameClick(it.item) }
+                            richText.getStringAnnotations("group_invite", offset, offset).firstOrNull()?.let { onGroupInviteClick(it.item) }
+                        }
                     )
                 }
             }
