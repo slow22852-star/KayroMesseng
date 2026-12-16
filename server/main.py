@@ -725,6 +725,7 @@ def send_message(data: SendMessage, user=Depends(current_user)):
             (user["id"], recipient_id, message_text, int(time.time()), reply_to_id, data.media_url, data.media_type, data.caption.strip()),
         )
         row = conn.execute("SELECT * FROM messages WHERE id=?", (cursor.lastrowid,)).fetchone()
+        add_notification(conn, recipient_id, "message", "Новое сообщение", "Тебе пришло новое сообщение.", {"sender_id": user["id"], "message_id": int(cursor.lastrowid)})
     return {"ok": True, "message": dict(row)}
 
 
@@ -740,7 +741,7 @@ def get_messages(peer_id: str, after_id: int = 0, user=Depends(current_user)):
         rows = conn.execute(
             """
             SELECT m.id, m.sender_id, m.recipient_id, m.text, m.created_at,
-                   m.reaction, m.caption, m.read_at, m.reply_to_id, m.media_url, m.media_type,
+                   m.reaction, m.caption, m.read_at, m.reply_to_id, m.media_url, m.media_type, m.gift_id, m.gift_key,
                    COALESCE((SELECT r.text FROM messages r WHERE r.id=m.reply_to_id), '') AS reply_preview
             FROM messages m
             WHERE ((m.sender_id=? AND m.recipient_id=?) OR (m.sender_id=? AND m.recipient_id=?))
