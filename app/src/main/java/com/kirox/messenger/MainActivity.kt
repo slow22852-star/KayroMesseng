@@ -939,7 +939,7 @@ private fun ProfilePage(name: String, username: String, bio: String, avatar: Str
     Column(Modifier.fillMaxSize().background(Page).verticalScroll(rememberScrollState())) {
         Text(localized("Профиль"), Modifier.padding(start = 20.dp, top = 22.dp, bottom = 18.dp), fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Ink)
         Box(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
+            Modifier.fillMaxWidth().heightIn(min = 560.dp).clip(RoundedCornerShape(28.dp))
                 .background(if (darkPalette) Color(0xFF202C40) else Color(0xFFF7F8FF))
                 .border(1.dp, if (darkPalette) Color(0xFF46516A) else Color(0xFFFFFFFF), RoundedCornerShape(28.dp))
         ) {
@@ -1047,8 +1047,8 @@ private fun ProfileCoverBackground(url: String, type: String, modifier: Modifier
         } else {
             Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF252C43), Color(0xFF121925), Color(0xFF25344A)))))
         }
-        Box(Modifier.fillMaxSize().background(Color(0x99070B14)))
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x22000000), Color(0x66000000)))))
+        Box(Modifier.fillMaxSize().background(Color(0x44070B14)))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0x11000000), Color(0x55000000)))))
     }
 }
 
