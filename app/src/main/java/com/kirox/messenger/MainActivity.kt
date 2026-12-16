@@ -136,7 +136,8 @@ data class KMMessage(
     val mediaType: String = "",
     val replyPreview: String = "",
     val read: Boolean = false,
-    val caption: String = ""
+    val caption: String = "",
+    val animateText: Boolean = false
 )
 
 data class KMChat(
@@ -220,6 +221,8 @@ private fun KayroMessRoot() {
     var profileBio by rememberSaveable { mutableStateOf(prefs.getString("bio", "") ?: "") }
     var profileAvatar by rememberSaveable { mutableStateOf(prefs.getString("avatar", "") ?: "") }
     var nicknamePhoto by rememberSaveable { mutableStateOf(prefs.getString("nickname_photo", "") ?: "") }
+    var profileBannerUrl by rememberSaveable { mutableStateOf(prefs.getString("profile_banner_url", "") ?: "") }
+    var profileBannerType by rememberSaveable { mutableStateOf(prefs.getString("profile_banner_type", "") ?: "") }
     var profileEdit by remember { mutableStateOf(false) }
     var developerBadge by remember { mutableStateOf(false) }
     var partnerBadge by remember { mutableStateOf(false) }
@@ -285,7 +288,9 @@ private fun KayroMessRoot() {
             if (currentProfile.optString("avatar").isNotBlank()) {
                 profileAvatar = currentProfile.optString("avatar")
                 nicknamePhoto = currentProfile.optString("nickname_photo")
-                prefs.edit().putString("avatar", profileAvatar).putString("nickname_photo", nicknamePhoto).apply()
+                profileBannerUrl = currentProfile.optString("banner_url")
+                profileBannerType = currentProfile.optString("banner_type")
+                prefs.edit().putString("avatar", profileAvatar).putString("nickname_photo", nicknamePhoto).putString("profile_banner_url", profileBannerUrl).putString("profile_banner_type", profileBannerType).apply()
             }
         } catch (_: Exception) { }
         while (true) {
@@ -405,7 +410,8 @@ private fun KayroMessRoot() {
                         id = item.optLong("id"), text = item.optString("text"), mine = true,
                         time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(stamp)),
                         replyToId = replyToId,
-                        replyPreview = target.messages.firstOrNull { it.id == replyToId }?.text?.take(90) ?: ""
+                        replyPreview = target.messages.firstOrNull { it.id == replyToId }?.text?.take(90) ?: "",
+                        animateText = true
                     )
                     persist(chats.map { if (it.id == target.id) it.copy(messages = (it.messages.filterNot { m -> m.id == message.id } + message).sortedBy { m -> m.id }) else it })
                     draft = ""; replyToId = null
@@ -413,7 +419,7 @@ private fun KayroMessRoot() {
             }
         } else {
             val now = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
-            val message = KMMessage(System.currentTimeMillis(), text.trim(), true, now, replyToId = replyToId, replyPreview = target.messages.firstOrNull { it.id == replyToId }?.text?.take(90) ?: "")
+            val message = KMMessage(System.currentTimeMillis(), text.trim(), true, now, replyToId = replyToId, replyPreview = target.messages.firstOrNull { it.id == replyToId }?.text?.take(90) ?: "", animateText = true)
             persist(chats.map { if (it.id == target.id) it.copy(messages = it.messages + message) else it })
             draft = ""; replyToId = null
         }
@@ -469,6 +475,27 @@ private fun KayroMessRoot() {
                 prefs.edit().putString("nickname_photo", encoded).apply()
                 Toast.makeText(context, "Фото возле ника сохранено для профиля", Toast.LENGTH_SHORT).show()
             } catch (e: Exception) { Toast.makeText(context, e.message ?: "Не удалось сохранить фото", Toast.LENGTH_LONG).show() }
+        }
+    }
+
+    val profileBannerPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            try {
+                val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
+                if (!mime.startsWith("image/") && !mime.startsWith("video/")) throw IllegalStateException("Выбери изображение или видео")
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: throw IllegalStateException("Не удалось открыть файл")
+                if (bytes.size > 12 * 1024 * 1024) throw IllegalStateException("Баннер должен быть не больше 12 МБ")
+                val uploaded = KayroApi.uploadMedia(authToken, "profile_banner", mime, bytes)
+                val path = uploaded.optString("media_url")
+                val type = uploaded.optString("media_type")
+                KayroApi.updateProfile(authToken, profileName, prefs.getString("surname", "") ?: "", profileUsername, profileAvatar, nicknamePhoto, path, type)
+                profileBannerUrl = KayroApi.absoluteMediaUrl(path)
+                profileBannerType = type
+                prefs.edit().putString("profile_banner_url", profileBannerUrl).putString("profile_banner_type", type).apply()
+                Toast.makeText(context, "Баннер Plus обновлён", Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                Toast.makeText(context, e.message ?: "Не удалось сохранить баннер", Toast.LENGTH_LONG).show()
+            }
         }
     }
 
@@ -585,7 +612,7 @@ private fun KayroMessRoot() {
                                 )
                             } else when (page) {
                                 "Профиль" -> ProfilePage(
-                                    profileName, profileUsername, profileBio, profileAvatar, nicknamePhoto, userId, isAdmin, serverConnected,
+                                    profileName, profileUsername, profileBio, profileAvatar, nicknamePhoto, profileBannerUrl, profileBannerType, userId, isAdmin, serverConnected,
                                     developerBadge, partnerBadge, internalNumber, hasSubscription, appLanguage,
                     onAppeals = { scope.launch { try { appealItems = KayroApi.adminAppeals(authToken).optJSONArray("items") ?: JSONArray(); appealInboxOpen = true } catch (e: Exception) { Toast.makeText(context, e.message ?: "Не удалось загрузить апелляции", Toast.LENGTH_LONG).show() } } },
                                     onBadgeInfo = { badgeInfo = it },
@@ -593,6 +620,7 @@ private fun KayroMessRoot() {
                                     onEdit = { profileEdit = true },
                                     onAvatarClick = { avatarPicker.launch("image/*") },
                                     onNicknamePhotoClick = { nicknamePhotoPicker.launch("image/*") },
+                                    onBannerClick = { if (hasSubscription) profileBannerPicker.launch(arrayOf("image/*", "video/*")) else settingsPage = "KayroMess Plus" },
                                     onShowNumber = { numberDialog = true },
                                     onPublishNews = { adminNewsOpen = true },
                                     onManageBadges = {
@@ -905,7 +933,7 @@ private fun ContactsPage(contacts: List<KMChat>, onOpen: (KMChat) -> Unit, onAdd
 }
 
 @Composable
-private fun ProfilePage(name: String, username: String, bio: String, avatar: String, nicknamePhoto: String, userId: String, isAdmin: Boolean, serverConnected: Boolean, developerBadge: Boolean, partnerBadge: Boolean, internalNumber: String, hasSubscription: Boolean, language: String, onCopyId: () -> Unit, onEdit: () -> Unit, onAvatarClick: () -> Unit, onNicknamePhotoClick: () -> Unit, onShowNumber: () -> Unit, onPublishNews: () -> Unit, onManageBadges: () -> Unit, onAppeals: () -> Unit, onBadgeInfo: (String) -> Unit, onOptionClick: (String) -> Unit) {
+private fun ProfilePage(name: String, username: String, bio: String, avatar: String, nicknamePhoto: String, bannerUrl: String, bannerType: String, userId: String, isAdmin: Boolean, serverConnected: Boolean, developerBadge: Boolean, partnerBadge: Boolean, internalNumber: String, hasSubscription: Boolean, language: String, onCopyId: () -> Unit, onEdit: () -> Unit, onAvatarClick: () -> Unit, onNicknamePhotoClick: () -> Unit, onBannerClick: () -> Unit, onShowNumber: () -> Unit, onPublishNews: () -> Unit, onManageBadges: () -> Unit, onAppeals: () -> Unit, onBadgeInfo: (String) -> Unit, onOptionClick: (String) -> Unit) {
     val avatarBitmap = remember(avatar) { decodeAvatar(avatar) }
     val nicknamePhotoBitmap = remember(nicknamePhoto) { decodeAvatar(nicknamePhoto) }
     Column(Modifier.fillMaxSize().background(Page).verticalScroll(rememberScrollState())) {
@@ -917,6 +945,8 @@ private fun ProfilePage(name: String, username: String, bio: String, avatar: Str
                 .padding(22.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            ProfileCoverBanner(bannerUrl, bannerType, hasSubscription, onBannerClick)
+            Spacer(Modifier.height(14.dp))
             Box(Modifier.size(82.dp).clip(CircleShape).background(PaleAccent).clickable { onAvatarClick() }, Alignment.Center) {
                 if (avatarBitmap != null) Image(avatarBitmap, contentDescription = "Аватар профиля", modifier = Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
                 else Image(painterResource(R.drawable.kayromess_raven_avatar), contentDescription = "Аватар KayroMess с вороном", modifier = Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
@@ -1009,6 +1039,42 @@ private fun PlusProfileBanner(hasSubscription: Boolean, onClick: () -> Unit) {
             Text("Профиль · оформление · функции Plus", color = Color(0xFFB9A8F5), fontSize = 10.sp, modifier = Modifier.padding(top = 5.dp))
         }
         Text(if (hasSubscription) "Открыть" else "Подробнее", color = Color(0xFFE0D6FF), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+
+@Composable
+private fun ProfileCoverBanner(url: String, type: String, hasSubscription: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(20.dp)
+    Box(
+        Modifier.fillMaxWidth().height(132.dp).clip(shape)
+            .background(Brush.linearGradient(listOf(Color(0xFF25283D), Color(0xFF283D50), Color(0xFF1B2939))))
+            .border(1.dp, Color.White.copy(alpha = 0.18f), shape)
+            .clickable(onClick = onClick)
+    ) {
+        if (url.isNotBlank() && (type == "image" || type == "gif")) {
+            MediaImage(url, type == "gif")
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.20f)))
+        } else if (url.isNotBlank() && type == "video") {
+            MediaVideo(url)
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.18f)))
+        } else {
+            Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF292342), Color(0xFF202D43), Color(0xFF263B49)))))
+            Text("K", Modifier.align(Alignment.Center).graphicsLayer(alpha = 0.10f), color = Color.White, fontSize = 92.sp, fontWeight = FontWeight.Black)
+        }
+        Row(
+            Modifier.align(Alignment.BottomStart).fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC080B12))))
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(if (url.isNotBlank()) "ОБЛОЖКА ПРОФИЛЯ" else "KAYROMESS PLUS", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                Text(if (hasSubscription) "Фото или видео · видят посетители профиля" else "Баннер доступен с подпиской Plus", color = Color.White.copy(alpha = 0.78f), fontSize = 10.sp)
+            }
+            Text(if (url.isNotBlank()) "Изменить" else "Добавить", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.16f)).padding(horizontal = 10.dp, vertical = 7.dp))
+        }
     }
 }
 
@@ -1504,17 +1570,46 @@ private fun MessageBubble(message: KMMessage, highlighted: Boolean, onTap: () ->
                     }
                     append(message.text.substring(cursor))
                 }
-                ClickableText(
-                    text = richText,
-                    style = androidx.compose.ui.text.TextStyle(color = if (message.mine) Color(0xFF17171A) else Color.White, fontSize = 15.sp, lineHeight = 20.sp),
-                    onClick = { offset -> richText.getStringAnnotations("username", offset, offset).firstOrNull()?.let { onUsernameClick(it.item) } }
-                )
+                if (message.animateText && message.mine) {
+                    AnimatedTypingText(message.text, richText, onUsernameClick)
+                } else {
+                    ClickableText(
+                        text = richText,
+                        style = androidx.compose.ui.text.TextStyle(color = if (message.mine) Color(0xFF17171A) else Color.White, fontSize = 15.sp, lineHeight = 20.sp),
+                        onClick = { offset -> richText.getStringAnnotations("username", offset, offset).firstOrNull()?.let { onUsernameClick(it.item) } }
+                    )
+                }
             }
             Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) { if (message.edited) Text("изм.", color = if (message.mine) Color(0xFF77777E) else Color.White.copy(alpha = 0.62f), fontSize = 9.sp); Text(message.time, color = if (message.mine) Color(0xFF77777E) else Color.White.copy(alpha = 0.62f), fontSize = 10.sp); if (message.mine) MessageDeliveryMark(message.read) }
         }
         if (message.reaction.isNotBlank()) Text(message.reaction, Modifier.padding(horizontal = 8.dp).offset(y = (-3).dp), fontSize = 14.sp)
     }
 }
+
+@Composable
+private fun AnimatedTypingText(text: String, richText: AnnotatedString, onUsernameClick: (String) -> Unit) {
+    var visibleCount by remember(text) { mutableIntStateOf(0) }
+    LaunchedEffect(text) {
+        visibleCount = 0
+        while (visibleCount < text.length) {
+            visibleCount = (visibleCount + if (text.length > 120) 3 else 2).coerceAtMost(text.length)
+            delay(if (text.length > 120) 12 else 22)
+        }
+    }
+    val shown = remember(richText, visibleCount) {
+        AnnotatedString(
+            text = richText.text.take(visibleCount),
+            spanStyles = richText.spanStyles.filter { it.start < visibleCount }.map { it.copy(end = it.end.coerceAtMost(visibleCount)) },
+            paragraphStyles = richText.paragraphStyles
+        )
+    }
+    ClickableText(
+        text = shown,
+        style = androidx.compose.ui.text.TextStyle(color = Color(0xFF17171A), fontSize = 15.sp, lineHeight = 20.sp),
+        onClick = { offset -> shown.getStringAnnotations("username", offset, offset).firstOrNull()?.let { onUsernameClick(it.item) } }
+    )
+}
+
 
 @Composable
 private fun MicrophoneGlyph() {
