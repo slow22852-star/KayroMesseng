@@ -1685,7 +1685,15 @@ private fun ChatPage(chat: KMChat, draft: String, replyToId: Long?, deletingMess
         }
     }
     LaunchedEffect(chat.messages.size) { if (chat.messages.isNotEmpty()) listState.animateScrollToItem(chat.messages.lastIndex) }
-    Column(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0xFF28282D), Color(0xFF111114), Color(0xFF060607)), radius = 1150f)).imePadding()) {
+    Column(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0xFF28282D), Color(0xFF111114), Color(0xFF060607)), radius = 1150f)).imePadding()
+        .pointerInput(chat.id) {
+            var drag = 0f
+            detectHorizontalDragGestures(
+                onHorizontalDrag = { _, amount -> drag += amount },
+                onDragEnd = { if (drag > 95f) onBack(); drag = 0f },
+                onDragCancel = { drag = 0f }
+            )
+        }) {
         Row(Modifier.fillMaxWidth()
             .background(Color(0xAA242428))
             .border(width = 0.7.dp, color = Color.White.copy(alpha = 0.13f))
