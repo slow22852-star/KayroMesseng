@@ -37,6 +37,7 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.rememberInfiniteTransition
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -950,6 +951,7 @@ private fun MainListPage(title: String, items: List<KMChat>, onOpen: (KMChat) ->
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ChatRow(chat: KMChat, onClick: () -> Unit, onLongPress: () -> Unit = {}) {
     val avatarBitmap = remember(chat.avatar) { decodeAvatar(chat.avatar) }
@@ -994,7 +996,7 @@ private fun ContactsPage(contacts: List<KMChat>, onOpen: (KMChat) -> Unit, onAdd
                 Spacer(Modifier.height(6.dp)); Text("Добавь пользователя по его KayroMess ID", color = Muted, fontSize = 12.sp)
                 Spacer(Modifier.height(14.dp)); Button(onClick = onAdd, shape = RoundedCornerShape(14.dp)) { Text(localized("Добавить контакт")) }
             }
-        } else LazyColumn { items(contacts, key = { it.id }) { ChatRow(it) { onOpen(it) } } }
+        } else LazyColumn { items(contacts, key = { it.id }) { ChatRow(it, onClick = { onOpen(it) }) } }
     }
 }
 
@@ -2128,7 +2130,7 @@ private fun ForwardPickerSheet(chats: List<KMChat>, onDismiss: () -> Unit, onSel
         Column(Modifier.fillMaxWidth().padding(bottom = 20.dp)) {
             Text("Переслать в…", Modifier.padding(horizontal = 20.dp, vertical = 10.dp), color = Ink, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             if (chats.isEmpty()) Text("Нет других чатов для пересылки", Modifier.padding(20.dp), color = Muted)
-            LazyColumn(Modifier.heightIn(max = 420.dp)) { items(chats, key = { it.id }) { chat -> ChatRow(chat) { onSelect(chat) } } }
+            LazyColumn(Modifier.heightIn(max = 420.dp)) { items(chats, key = { it.id }) { chat -> ChatRow(chat, onClick = { onSelect(chat) }) } }
         }
     }
 }
