@@ -159,6 +159,9 @@ def init_db() -> None:
         CREATE TABLE IF NOT EXISTS grims_transactions (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id TEXT NOT NULL,delta INTEGER NOT NULL,reason TEXT NOT NULL,reference_id INTEGER NOT NULL DEFAULT 0,created_at INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS collectible_usernames (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id TEXT NOT NULL,username TEXT NOT NULL COLLATE NOCASE UNIQUE,purchased_at INTEGER NOT NULL,price INTEGER NOT NULL DEFAULT 100);
         CREATE TABLE IF NOT EXISTS notifications (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id TEXT NOT NULL,kind TEXT NOT NULL,title TEXT NOT NULL,body TEXT NOT NULL,payload TEXT NOT NULL DEFAULT '{}',created_at INTEGER NOT NULL,read_at INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS km_groups (id TEXT PRIMARY KEY,title TEXT NOT NULL,owner_id TEXT NOT NULL,invite_code TEXT NOT NULL UNIQUE,created_at INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS km_group_members (group_id TEXT NOT NULL,user_id TEXT NOT NULL,joined_at INTEGER NOT NULL,role TEXT NOT NULL DEFAULT 'member',PRIMARY KEY(group_id,user_id));
+        CREATE INDEX IF NOT EXISTS idx_group_members_user ON km_group_members(user_id);
         CREATE INDEX IF NOT EXISTS idx_user_gifts_owner ON user_gifts(owner_id,status,hidden);
         CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id,id DESC);
         """)
@@ -766,6 +769,62 @@ def delete_message(message_id: int, user=Depends(current_user)):
     return {"ok": True, "id": message_id}
 
 
+
+
+
+@app.post("/api/groups")
+def create_group(data: dict, user=Depends(current_user)):
+    title = str(data.get("title", "")).strip()
+    if not title or len(title) > 60:
+        raise HTTPException(status_code=422, detail="Название группы: от 1 до 60 символов")
+    group_id = "GR-" + secrets.token_hex(4).upper()
+    invite = secrets.token_urlsafe(9)
+    now = int(time.time())
+    with db() as conn:
+        conn.execute("INSERT INTO km_groups(id,title,owner_id,invite_code,created_at) VALUES(?,?,?,?,?)", (group_id,title,user["id"],invite,now))
+        conn.execute("INSERT INTO km_group_members(group_id,user_id,joined_at,role) VALUES(?,?,?,'owner')", (group_id,user["id"],now))
+    return {"ok":True,"group":{"id":group_id,"title":title,"invite_code":invite,"invite_url":"https://kayromesseng.freesrv.com/join/"+invite,"members":1}}
+
+
+@app.get("/api/groups")
+def list_groups(user=Depends(current_user)):
+    with db() as conn:
+        rows = conn.execute("""SELECT g.id,g.title,g.invite_code,g.created_at,
+            (SELECT COUNT(*) FROM km_group_members m WHERE m.group_id=g.id) AS members
+            FROM km_groups g JOIN km_group_members mine ON mine.group_id=g.id
+            WHERE mine.user_id=? ORDER BY g.created_at DESC""", (user["id"],)).fetchall()
+    return {"ok":True,"items":[dict(x) for x in rows]}
+
+
+@app.get("/api/groups/invite/{invite_code}")
+def preview_group(invite_code: str, user=Depends(current_user)):
+    with db() as conn:
+        row = conn.execute("""SELECT g.id,g.title,g.created_at,
+            (SELECT COUNT(*) FROM km_group_members m WHERE m.group_id=g.id) AS members
+            FROM km_groups g WHERE g.invite_code=?""", (invite_code,)).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="Приглашение не найдено или устарело")
+    return {"ok":True,"group":dict(row)}
+
+
+@app.post("/api/groups/join")
+def join_group(data: dict, user=Depends(current_user)):
+    invite = str(data.get("invite_code","")).strip()
+    now = int(time.time())
+    with db() as conn:
+        group = conn.execute("SELECT id,title FROM km_groups WHERE invite_code=?", (invite,)).fetchone()
+        if not group:
+            raise HTTPException(status_code=404, detail="Приглашение не найдено или устарело")
+        exists = conn.execute("SELECT 1 FROM km_group_members WHERE group_id=? AND user_id=?", (group["id"],user["id"])).fetchone()
+        if exists:
+            return {"ok":True,"already_member":True,"group":{"id":group["id"],"title":group["title"]}}
+        conn.execute("INSERT INTO km_group_members(group_id,user_id,joined_at,role) VALUES(?,?,?,'member')", (group["id"],user["id"],now))
+        event_text = user["name"] + " вступил(а) в группу · " + time.strftime("%d.%m.%Y %H:%M", time.localtime(now))
+        conn.execute("INSERT INTO messages(sender_id,recipient_id,text,created_at,media_type) VALUES(?,?,?,?,?)", (user["id"],group["id"],event_text,now,"system"))
+        members = conn.execute("SELECT user_id FROM km_group_members WHERE group_id=? AND user_id<>?", (group["id"],user["id"])).fetchall()
+        for member in members:
+            add_notification(conn,member["user_id"],"group","Новый участник",user["name"]+" вступил(а) в группу «"+group["title"]+"».",{"group_id":group["id"]})
+    return {"ok":True,"group":{"id":group["id"],"title":group["title"]}}
 
 
 def is_owner(user: sqlite3.Row) -> bool:
