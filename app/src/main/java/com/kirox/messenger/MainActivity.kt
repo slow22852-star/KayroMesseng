@@ -233,6 +233,7 @@ private fun KayroMessRoot() {
     var badgeTarget by remember { mutableStateOf("") }
     var grimsTargetAmount by rememberSaveable { mutableStateOf("1000") }
     var chatActionTarget by remember { mutableStateOf<KMChat?>(null) }
+    var groupInvitePreview by remember { mutableStateOf<JSONObject?>(null) }
     var pinnedChatIds by remember { mutableStateOf(prefs.getStringSet("pinned_chat_ids", emptySet())?.toSet() ?: emptySet()) }
     var badgeDeveloper by remember { mutableStateOf(false) }
     var badgePartner by remember { mutableStateOf(false) }
@@ -700,14 +701,9 @@ private fun KayroMessRoot() {
     if (createOpen) CreateChatSheet(onDismiss = { createOpen = false }, onJoin = { code ->
         scope.launch {
             try {
-                val result = KayroApi.joinGroup(authToken, code)
-                val group = result.optJSONObject("group") ?: JSONObject()
-                val gid = group.optString("id")
-                val item = KMChat(System.currentTimeMillis(), group.optString("title"), "Группа", "GROUP: " + gid)
-                persist(listOf(item) + chats.filterNot { it.subtitle.contains(gid) })
+                val result = KayroApi.previewGroupInvite(authToken, code)
+                groupInvitePreview = (result.optJSONObject("group") ?: JSONObject()).put("invite_code", code)
                 createOpen = false
-                activeId = item.id
-                Toast.makeText(context, "Ты вступил в группу", Toast.LENGTH_SHORT).show()
             } catch (e: Exception) { Toast.makeText(context, e.message ?: "Не удалось вступить", Toast.LENGTH_LONG).show() }
         }
     }) { title, kind ->
@@ -785,6 +781,34 @@ private fun KayroMessRoot() {
     }
 
     editor?.let { (chatId, old) -> EditMessageDialog(old.text, onDismiss = { editor = null }) { newText -> updateMessage(chatId, old.copy(text = newText, edited = true)); editor = null } }
+
+    groupInvitePreview?.let { preview ->
+        AlertDialog(
+            onDismissRequest = { groupInvitePreview = null },
+            title = { Text(preview.optString("title"), color = Ink) },
+            text = { Column {
+                Text("Группа KayroMess", color = Accent, fontWeight = FontWeight.SemiBold)
+                Text("Участников: " + preview.optInt("members"), color = Muted, modifier = Modifier.padding(top = 5.dp))
+                Text("После вступления группа появится в списке чатов.", color = Muted, modifier = Modifier.padding(top = 8.dp))
+            } },
+            confirmButton = { Button(onClick = {
+                val code = preview.optString("invite_code")
+                scope.launch {
+                    try {
+                        val result = KayroApi.joinGroup(authToken, code)
+                        val group = result.optJSONObject("group") ?: JSONObject()
+                        val gid = group.optString("id")
+                        val item = KMChat(System.currentTimeMillis(), group.optString("title"), "Группа", "GROUP: " + gid)
+                        persist(listOf(item) + chats.filterNot { it.subtitle.contains(gid) })
+                        activeId = item.id
+                        groupInvitePreview = null
+                        Toast.makeText(context, "Ты вступил в группу", Toast.LENGTH_SHORT).show()
+                    } catch (e: Exception) { Toast.makeText(context, e.message ?: "Не удалось вступить", Toast.LENGTH_LONG).show() }
+                }
+            }) { Text("Вступить") } },
+            dismissButton = { TextButton(onClick = { groupInvitePreview = null }) { Text("Отмена") } }
+        )
+    }
 
     chatActionTarget?.let { target ->
         AlertDialog(onDismissRequest = { chatActionTarget = null }, title = { Text(target.title, color = Ink) }, text = { Text("Действия с чатом или группой", color = Muted) }, confirmButton = {
