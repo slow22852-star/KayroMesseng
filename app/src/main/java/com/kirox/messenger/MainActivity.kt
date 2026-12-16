@@ -524,7 +524,7 @@ private fun KayroMessRoot() {
                 BlockedAccountPage(accountBanReason, onAppeal = { appealDialogOpen = true })
             } else if (active != null) {
                 if (showUserProfile && openedUser != null) {
-                    UserProfilePage(openedUser!!, openedUserOnline, openedUserLastSeen, isAdmin, onModerate = { banDialogOpen = true }, onGift = { giftRecipientId = openedUser!!.optString("id"); settingsPage = "Kayro Coins" }) { showUserProfile = false }
+                    UserProfilePage(authToken, openedUser!!, openedUserOnline, openedUserLastSeen, isAdmin, onModerate = { banDialogOpen = true }, onGift = { giftRecipientId = openedUser!!.optString("id"); settingsPage = "Kayro Coins" }) { showUserProfile = false }
                 } else ChatPage(
                     chat = active, draft = draft, replyToId = replyToId, deletingMessageId = deletingMessageId, peerOnline = peerOnline, peerTyping = peerTyping,
                     onDraft = {
@@ -1102,7 +1102,15 @@ private fun ProfileCoverBanner(url: String, type: String, hasSubscription: Boole
 }
 
 @Composable
-private fun UserProfilePage(user: JSONObject, online: Boolean, lastSeen: Long, isAdmin: Boolean, onModerate: () -> Unit, onGift: () -> Unit, onBack: () -> Unit) {
+private fun UserProfilePage(authToken: String, user: JSONObject, online: Boolean, lastSeen: Long, isAdmin: Boolean, onModerate: () -> Unit, onGift: () -> Unit, onBack: () -> Unit) {
+    var selectedProfileTab by rememberSaveable(user.optString("id")) { mutableStateOf("profile") }
+    var giftItems by remember(user.optString("id")) { mutableStateOf(listOf<JSONObject>()) }
+    LaunchedEffect(authToken, user.optString("id")) {
+        try {
+            val response = KayroApi.giftsForUser(authToken, user.optString("id")).optJSONArray("items") ?: JSONArray()
+            giftItems = (0 until response.length()).map { response.getJSONObject(it) }
+        } catch (_: Exception) { giftItems = emptyList() }
+    }
     val clipboard = LocalClipboardManager.current
     val avatar = remember(user.optString("avatar")) { decodeAvatar(user.optString("avatar")) }
     val nicknamePhoto = remember(user.optString("nickname_photo")) { decodeAvatar(user.optString("nickname_photo")) }
@@ -1115,7 +1123,13 @@ private fun UserProfilePage(user: JSONObject, online: Boolean, lastSeen: Long, i
             Spacer(Modifier.weight(1f))
             if (isAdmin && user.optString("id").isNotBlank()) TextButton(onClick = onModerate) { Text("⋯", fontSize = 25.sp, color = Ink) }
         }
-        Column(Modifier.fillMaxWidth().background(SurfaceWhite).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("profile" to "Профиль", "gifts" to ("Подарки " + giftItems.size)).forEach { (key, label) ->
+                val selected = selectedProfileTab == key
+                Text(label, Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(if (selected) Accent.copy(alpha = 0.2f) else SurfaceWhite).clickable { selectedProfileTab = key }.padding(vertical = 11.dp), color = if (selected) Accent else Ink, textAlign = androidx.compose.ui.text.style.TextAlign.Center, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        if (selectedProfileTab == "profile") Column(Modifier.fillMaxWidth().background(SurfaceWhite).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             ProfileCoverBanner(user.optString("banner_url"), user.optString("banner_type"), user.optBoolean("has_subscription"), {}, editable = false)
             Spacer(Modifier.height(16.dp))
             Box(Modifier.size(104.dp), Alignment.BottomEnd) {
@@ -1303,6 +1317,23 @@ private fun NotificationCenterPage(authToken: String, onBack: () -> Unit) {
                 Column(Modifier.padding(14.dp)) {
                     Text(item.optString("title"), color = Ink, fontWeight = FontWeight.SemiBold)
                     Text(item.optString("body"), color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                }
+            }
+        }
+        if (selectedProfileTab == "gifts") {
+            Column(Modifier.fillMaxSize().background(Page).padding(16.dp)) {
+                Text("Коллекция подарков", color = Ink, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                if (giftItems.isEmpty()) Text("Пока нет открытых подарков", color = Muted, modifier = Modifier.padding(top = 14.dp))
+                giftItems.forEach { item ->
+                    Card(Modifier.fillMaxWidth().padding(top = 9.dp), colors = CardDefaults.cardColors(containerColor = if (darkPalette) Color(0xFF1B2638) else Color.White), shape = RoundedCornerShape(16.dp)) {
+                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            GiftArtwork(item.optString("gift_key"), Modifier.size(68.dp))
+                            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                                Text(item.optString("title"), color = Ink, fontWeight = FontWeight.Bold)
+                                Text(item.optString("description"), color = Muted, fontSize = 11.sp)
+                            }
+                        }
+                    }
                 }
             }
         }
