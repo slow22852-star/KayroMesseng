@@ -1783,7 +1783,7 @@ private fun SettingsPage(title: String, dark: Boolean, securityLock: Boolean, no
             }
             "Kayro Coins" -> Column(Modifier.fillMaxWidth().background(SurfaceWhite).padding(18.dp)) {
                 Text("Kayro Coins", color = Ink, fontWeight = FontWeight.Bold, fontSize = 20.sp)
-                Text("Внутренняя концепция валюты для подарков. Баланс и переводы между пользователями пока не подключены.", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+                Text("Grims подключены к серверу KayroMess: здесь доступны баланс, отправка подарков, коллекция, скрытие и продажа предметов. Для работы требуется актуальная версия сервера.", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
             }
             "Информация о чате" -> Column(Modifier.fillMaxWidth().background(SurfaceWhite).padding(18.dp)) { Text("Информация о чате", color = Ink, fontWeight = FontWeight.Bold); Text("Профиль чата будет расширен в следующих версиях.", color = Muted, fontSize = 13.sp) }
             else -> Column(Modifier.fillMaxWidth().background(SurfaceWhite).padding(18.dp)) { Text("KayroMess", color = Ink, fontWeight = FontWeight.Bold, fontSize = 20.sp); Text("Версия приложения: ранняя сборка. Чаты и настройки пока хранятся локально на устройстве.", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp)) }
