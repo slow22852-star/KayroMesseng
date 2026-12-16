@@ -72,6 +72,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -918,7 +919,7 @@ private fun ProfilePage(name: String, username: String, bio: String, avatar: Str
         ) {
             Box(Modifier.size(82.dp).clip(CircleShape).background(PaleAccent).clickable { onAvatarClick() }, Alignment.Center) {
                 if (avatarBitmap != null) Image(avatarBitmap, contentDescription = "Аватар профиля", modifier = Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
-                else Text(name.take(1).uppercase(), fontSize = 30.sp, color = Accent, fontWeight = FontWeight.Bold)
+                else Image(painterResource(R.drawable.kayromess_raven_avatar), contentDescription = "Аватар KayroMess с вороном", modifier = Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
             }
             TextButton(onClick = onAvatarClick) { Text(localized("Изменить аватар")) }
             Spacer(Modifier.height(4.dp))
@@ -932,6 +933,8 @@ private fun ProfilePage(name: String, username: String, bio: String, avatar: Str
             }
             TextButton(onClick = onNicknamePhotoClick, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) { Text(if (nicknamePhotoBitmap == null) "Добавить фото возле ника" else "Изменить фото возле ника", fontSize = 11.sp) }
             Text("@$username", color = Accent, fontSize = 13.sp)
+            Spacer(Modifier.height(14.dp))
+            PlusProfileBanner(hasSubscription = hasSubscription, onClick = { onOptionClick("KayroMess Plus") })
             if (bio.isNotBlank()) Text(bio, color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 7.dp))
             Spacer(Modifier.height(14.dp))
             Surface(color = Page, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
@@ -981,6 +984,31 @@ private fun ProfilePage(name: String, username: String, bio: String, avatar: Str
             ProfileItem("gift", "Kayro Coins", "Внутренние подарки") { onOptionClick("Kayro Coins") }
             ProfileItem("about_info", "О приложении", "KayroMess") { onOptionClick("О приложении") }
         }
+    }
+}
+
+
+@Composable
+private fun PlusProfileBanner(hasSubscription: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(20.dp)
+    Row(
+        Modifier.fillMaxWidth().clip(shape)
+            .background(Brush.linearGradient(listOf(Color(0xFF292342), Color(0xFF202D43), Color(0xFF263B49))))
+            .border(1.dp, Color(0xFFB7A2FF).copy(alpha = 0.38f), shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 15.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.10f)), Alignment.Center) {
+            Text("✦", color = Color(0xFFD8C9FF), fontSize = 25.sp, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(if (hasSubscription) "KAYROMESS PLUS АКТИВЕН" else "KAYROMESS PLUS", color = Color(0xFFF0EAFE), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            Text(if (hasSubscription) "Преимущества доступны в профиле" else "Открой дополнительные возможности", color = Color(0xFFC1C5D2), fontSize = 11.sp, modifier = Modifier.padding(top = 3.dp))
+            Text("Профиль · оформление · функции Plus", color = Color(0xFFB9A8F5), fontSize = 10.sp, modifier = Modifier.padding(top = 5.dp))
+        }
+        Text(if (hasSubscription) "Открыть" else "Подробнее", color = Color(0xFFE0D6FF), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -1277,6 +1305,12 @@ private fun SettingsPage(title: String, dark: Boolean, securityLock: Boolean, no
                 SettingChoice("Українська", language == "uk") { onLanguage("uk") }
                 SettingChoice("Беларуская", language == "be") { onLanguage("be") }
                 SettingChoice("English", language == "en") { onLanguage("en") }
+            }
+            "KayroMess Plus" -> Column(Modifier.fillMaxWidth().background(SurfaceWhite).padding(18.dp)) {
+                Text("KAYROMESS PLUS", color = Ink, fontWeight = FontWeight.Bold, fontSize = 22.sp)
+                Text("Подписка расширяет оформление профиля и дополнительные возможности KayroMess. Доступ выдаётся разработчиком.", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+                Spacer(Modifier.height(14.dp))
+                Text("Зона действия: профиль, оформление имени и дополнительные функции приложения. Доступность отдельных возможностей зависит от версии KayroMess.", color = Muted, fontSize = 12.sp)
             }
             "Kayro Coins" -> Column(Modifier.fillMaxWidth().background(SurfaceWhite).padding(18.dp)) {
                 Text("Kayro Coins", color = Ink, fontWeight = FontWeight.Bold, fontSize = 20.sp)
