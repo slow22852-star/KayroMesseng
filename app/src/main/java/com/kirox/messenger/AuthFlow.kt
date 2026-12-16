@@ -119,6 +119,23 @@ internal object KayroApi {
     suspend fun isPeerTyping(token: String, peerId: String) = get("/api/typing/$peerId", token).optBoolean("typing")
     suspend fun grantSubscription(token: String, userId: String, days: Int) =
         post("/api/admin/subscription/$userId", JSONObject().put("days", days), token)
+    suspend fun economy(token: String) = get("/api/economy", token)
+    suspend fun myGifts(token: String) = get("/api/gifts/mine", token)
+    suspend fun giftsForUser(token: String, userId: String) = get("/api/users/$userId/gifts", token)
+    suspend fun sendGift(token: String, recipientId: String, giftKey: String) =
+        post("/api/gifts/send", JSONObject().put("recipient_id", recipientId).put("gift_key", giftKey), token)
+    suspend fun hideGift(token: String, giftId: Long, hidden: Boolean) =
+        post("/api/gifts/$giftId/hide", JSONObject().put("hidden", hidden), token)
+    suspend fun sellGift(token: String, giftId: Long) =
+        post("/api/gifts/$giftId/sell", JSONObject(), token)
+    suspend fun collectibleUsernames(token: String) = get("/api/usernames/collectible", token)
+    suspend fun buyCollectibleUsername(token: String, username: String) =
+        post("/api/usernames/collectible", JSONObject().put("username", username), token)
+    suspend fun grantGrims(token: String, userId: String, amount: Int) =
+        post("/api/admin/grims/$userId", JSONObject().put("amount", amount), token)
+    suspend fun notifications(token: String) = get("/api/notifications", token)
+    suspend fun markNotificationsRead(token: String, ids: JSONArray) =
+        post("/api/notifications/read", JSONObject().put("ids", ids), token)
     suspend fun banUser(token: String, userId: String, reason: String) =
         post("/api/admin/users/$userId/ban", JSONObject().put("reason", reason).put("banned", true), token)
     suspend fun submitAppeal(token: String, message: String) =
