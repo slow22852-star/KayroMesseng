@@ -172,8 +172,14 @@ def init_db() -> None:
         CREATE INDEX IF NOT EXISTS idx_user_gifts_owner ON user_gifts(owner_id,status,hidden);
         CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id,id DESC);
         """)
-        conn.execute("INSERT OR IGNORE INTO gift_catalog(gift_key,title,description,price,art_key,animation_key) VALUES(?,?,?,?,?,?)",("plush","Плюшевый","Мягкий коллекционный спутник KayroMess.",250,"plush_bear","soft_reveal"))
-        conn.execute("INSERT OR IGNORE INTO gift_catalog(gift_key,title,description,price,art_key,animation_key) VALUES(?,?,?,?,?,?)",("cool","Крутой","Коллекционный предмет с выразительным характером.",600,"cool_orbit","orbit_reveal"))
+        conn.execute("INSERT OR IGNORE INTO gift_catalog(gift_key,title,description,price,art_key,animation_key) VALUES(?,?,?,?,?,?)",("plush","Плюшевый","Коллекционный плюшевый персонаж KayroMess.",250,"plush","plush_unwrap"))
+        conn.execute("INSERT OR IGNORE INTO gift_catalog(gift_key,title,description,price,art_key,animation_key) VALUES(?,?,?,?,?,?)",("flower","Цветок","Коллекционный цветок KayroMess с анимацией раскрытия.",450,"flower","flower_bloom"))
+        # Migrate the former placeholder gift to the new Flower item without losing users' purchases.
+        conn.execute("UPDATE user_gifts SET gift_key='flower' WHERE gift_key='cool'")
+        conn.execute("UPDATE messages SET gift_key='flower' WHERE gift_key='cool'")
+        conn.execute("UPDATE gift_catalog SET title='Плюшевый',description='Коллекционный плюшевый персонаж KayroMess.',price=250,art_key='plush',animation_key='plush_unwrap' WHERE gift_key='plush'")
+        conn.execute("UPDATE gift_catalog SET title='Цветок',description='Коллекционный цветок KayroMess с анимацией раскрытия.',price=450,art_key='flower',animation_key='flower_bloom',active=1 WHERE gift_key='flower'")
+        conn.execute("DELETE FROM gift_catalog WHERE gift_key='cool'")
 
 
 @app.on_event("startup")
@@ -956,6 +962,7 @@ def send_gift(data:dict,user=Depends(current_user)):
     gift_key=str(data.get("gift_key","")).strip()
     if recipient_id==user["id"]: raise HTTPException(status_code=400,detail="Нельзя отправить подарок самому себе")
     with db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
         recipient=conn.execute("SELECT id,is_banned FROM users WHERE id=?",(recipient_id,)).fetchone()
         gift=conn.execute("SELECT * FROM gift_catalog WHERE gift_key=? AND active=1",(gift_key,)).fetchone()
         if not recipient: raise HTTPException(status_code=404,detail="Получатель не найден")
@@ -986,6 +993,7 @@ def hide_gift(gift_id:int,data:dict,user=Depends(current_user)):
 @app.post("/api/gifts/{gift_id}/sell")
 def sell_gift(gift_id:int,user=Depends(current_user)):
     with db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
         gift=conn.execute("SELECT * FROM user_gifts WHERE id=? AND owner_id=? AND status='owned'",(gift_id,user["id"])).fetchone()
         if not gift: raise HTTPException(status_code=404,detail="Подарок уже продан или не принадлежит тебе")
         paid=int(gift["paid_price"]); payout=paid*80//100; commission=paid-payout
