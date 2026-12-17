@@ -161,6 +161,13 @@ def init_db() -> None:
         CREATE TABLE IF NOT EXISTS notifications (id INTEGER PRIMARY KEY AUTOINCREMENT,user_id TEXT NOT NULL,kind TEXT NOT NULL,title TEXT NOT NULL,body TEXT NOT NULL,payload TEXT NOT NULL DEFAULT '{}',created_at INTEGER NOT NULL,read_at INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS km_groups (id TEXT PRIMARY KEY,title TEXT NOT NULL,owner_id TEXT NOT NULL,invite_code TEXT NOT NULL UNIQUE,created_at INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS km_group_members (group_id TEXT NOT NULL,user_id TEXT NOT NULL,joined_at INTEGER NOT NULL,role TEXT NOT NULL DEFAULT 'member',PRIMARY KEY(group_id,user_id));
+        CREATE TABLE IF NOT EXISTS message_reads (
+            message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+            user_id TEXT NOT NULL REFERENCES users(id),
+            read_at INTEGER NOT NULL,
+            PRIMARY KEY(message_id,user_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_message_reads_message ON message_reads(message_id,read_at);
         CREATE INDEX IF NOT EXISTS idx_group_members_user ON km_group_members(user_id);
         CREATE INDEX IF NOT EXISTS idx_user_gifts_owner ON user_gifts(owner_id,status,hidden);
         CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id,id DESC);
@@ -548,11 +555,23 @@ def set_reaction(message_id: int, data: dict, user=Depends(current_user)):
 @app.post("/api/messages/{peer_id}/read")
 def mark_read(peer_id: str, user=Depends(current_user)):
     now = int(time.time())
+    peer_id = peer_id.strip().upper()
     with db() as conn:
-        conn.execute(
-            "UPDATE messages SET read_at=? WHERE sender_id=? AND recipient_id=? AND read_at=0",
-            (now, peer_id.upper(), user["id"]),
-        )
+        group = conn.execute("SELECT id FROM km_groups WHERE id=?", (peer_id,)).fetchone() if peer_id.startswith("GR-") else None
+        if group:
+            member = conn.execute("SELECT 1 FROM km_group_members WHERE group_id=? AND user_id=?", (peer_id, user["id"])).fetchone()
+            if not member:
+                raise HTTPException(status_code=403, detail="Ты не состоишь в этой группе")
+            conn.execute("""
+                INSERT OR IGNORE INTO message_reads(message_id,user_id,read_at)
+                SELECT id,?,? FROM messages
+                WHERE recipient_id=? AND sender_id<>?
+            """, (user["id"], now, peer_id, user["id"]))
+        else:
+            conn.execute(
+                "UPDATE messages SET read_at=? WHERE sender_id=? AND recipient_id=? AND read_at=0",
+                (now, peer_id, user["id"]),
+            )
     return {"ok": True, "read_at": now}
 
 
@@ -749,6 +768,27 @@ def send_message(data: SendMessage, user=Depends(current_user)):
     return {"ok":True,"message":dict(row)}
 
 
+@app.get("/api/messages/{message_id}/readers")
+def message_readers(message_id: int, user=Depends(current_user)):
+    with db() as conn:
+        message = conn.execute("SELECT id,sender_id,recipient_id FROM messages WHERE id=?", (message_id,)).fetchone()
+        if not message:
+            raise HTTPException(status_code=404, detail="Сообщение не найдено")
+        group = conn.execute("SELECT id FROM km_groups WHERE id=?", (message["recipient_id"],)).fetchone() if str(message["recipient_id"]).startswith("GR-") else None
+        if group:
+            member = conn.execute("SELECT 1 FROM km_group_members WHERE group_id=? AND user_id=?", (group["id"], user["id"])).fetchone()
+            if not member:
+                raise HTTPException(status_code=403, detail="Ты не состоишь в этой группе")
+        elif user["id"] not in (message["sender_id"], message["recipient_id"]):
+            raise HTTPException(status_code=403, detail="Нет доступа к информации о сообщении")
+        rows = conn.execute("""
+            SELECT mr.user_id,u.name,u.username,mr.read_at
+            FROM message_reads mr JOIN users u ON u.id=mr.user_id
+            WHERE mr.message_id=? ORDER BY mr.read_at ASC
+        """, (message_id,)).fetchall()
+    return {"ok": True, "items": [dict(row) for row in rows]}
+
+
 @app.get("/api/messages/{peer_id}")
 def get_messages(peer_id: str, after_id: int = 0, user=Depends(current_user)):
     peer_id = peer_id.strip().upper()
@@ -765,6 +805,16 @@ def get_messages(peer_id: str, after_id: int = 0, user=Depends(current_user)):
                 FROM messages m LEFT JOIN users u ON u.id=m.sender_id
                 WHERE m.recipient_id=? AND m.id>? ORDER BY m.id ASC LIMIT 500
             """,(peer_id,max(0,after_id))).fetchall()
+            result = []
+            for row in rows:
+                item = dict(row)
+                readers = conn.execute("""
+                    SELECT mr.user_id,u.name,u.username,mr.read_at
+                    FROM message_reads mr JOIN users u ON u.id=mr.user_id
+                    WHERE mr.message_id=? ORDER BY mr.read_at ASC
+                """, (row["id"],)).fetchall()
+                item["read_by"] = [dict(reader) for reader in readers]
+                result.append(item)
         else:
             peer = conn.execute("SELECT id FROM users WHERE id=?", (peer_id,)).fetchone()
             if not peer:
@@ -776,7 +826,8 @@ def get_messages(peer_id: str, after_id: int = 0, user=Depends(current_user)):
                 WHERE ((m.sender_id=? AND m.recipient_id=?) OR (m.sender_id=? AND m.recipient_id=?)) AND m.id>?
                 ORDER BY m.id ASC LIMIT 500
             """,(user["id"],peer_id,peer_id,user["id"],max(0,after_id))).fetchall()
-    return {"ok":True,"items":[dict(row) for row in rows]}
+            result = [dict(row) for row in rows]
+    return {"ok":True,"items": result}
 
 
 @app.post("/api/messages/{message_id}/delete")
