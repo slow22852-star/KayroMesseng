@@ -688,7 +688,13 @@ private fun KayroMessRoot() {
                         }
                     ) {
                         AnimatedContent(targetState = if (settingsPage.isNotBlank()) "settings:$settingsPage" else tab, transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) }, label = "main-pages") { page ->
-                            if (page.startsWith("settings:")) {
+                            if (page == "settings:Kayro Coins") {
+                                EconomyPage(
+                                    authToken = authToken,
+                                    recipientId = giftRecipientId,
+                                    onBack = { settingsPage = ""; giftRecipientId = "" }
+                                )
+                            } else if (page.startsWith("settings:")) {
                                 SettingsPage(
                                     title = page.removePrefix("settings:"),
                                     dark = darkPalette, securityLock = securityLock, notifications = notifications,
