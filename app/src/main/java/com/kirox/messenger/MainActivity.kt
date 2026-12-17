@@ -862,8 +862,12 @@ private fun KayroMessRoot() {
                 val isGroupInfo = chats.firstOrNull { it.id == infoChatId }?.subtitle?.contains("GROUP:") == true
                 if (isGroupInfo && message.mine) {
                     HorizontalDivider(color = Line)
-                    Text("Прочитали · ${messageReaders.size}", color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                    if (messageReaders.isEmpty()) Text("Пока никто не прочитал", color = Muted, fontSize = 12.sp)
+                    AnimatedContent(targetState = messageReaders.size, transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) }, label = "group-read-count") { count ->
+                        Text("Прочитали · $count", color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    }
+                    AnimatedVisibility(visible = messageReaders.isEmpty(), enter = fadeIn(tween(180)), exit = fadeOut(tween(120))) {
+                        Text("Пока никто не прочитал", color = Muted, fontSize = 12.sp)
+                    }
                     messageReaders.forEach { reader ->
                         val readerName = listOf(reader.optString("name"), reader.optString("username").takeIf { it.isNotBlank() }?.let { "@$it" }).filterNotNull().filter { it.isNotBlank() }.joinToString(" · ").ifBlank { reader.optString("user_id") }
                         val readTime = SimpleDateFormat("dd.MM в HH:mm", Locale.getDefault()).format(Date(reader.optLong("read_at") * 1000L))
