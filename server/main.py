@@ -288,7 +288,7 @@ def public_user_json(user: sqlite3.Row) -> dict[str, Any]:
         "is_banned": bool(user["is_banned"]) if "is_banned" in user.keys() else False,
         "ban_reason": user["ban_reason"] if "ban_reason" in user.keys() else "",
         "grims": int(user["grims"] or 0) if "grims" in user.keys() else 0,
-        "collectible_usernames": [],
+        "collectible_usernames": collectible_usernames_for(user["id"]),
     }
 
 
