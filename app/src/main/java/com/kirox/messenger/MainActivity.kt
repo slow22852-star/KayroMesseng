@@ -140,7 +140,8 @@ data class KMMessage(
     val read: Boolean = false,
     val caption: String = "",
     val animateText: Boolean = false,
-    val giftKey: String = ""
+    val giftKey: String = "",
+    val giftId: Long = 0L
 )
 
 data class KMChat(
@@ -435,7 +436,8 @@ private fun KayroMessRoot() {
                             mediaUri = if (item.optString("media_url").isNotBlank()) KayroApi.absoluteMediaUrl(item.optString("media_url")) else "",
                             mediaType = item.optString("media_type"),
                             caption = item.optString("caption"),
-                            giftKey = item.optString("gift_key"))
+                            giftKey = item.optString("gift_key"),
+                            giftId = item.optLong("gift_id"))
                     }
                     val current = chats.firstOrNull { it.id == selected.id }
                     if (current != null) {
@@ -798,6 +800,18 @@ private fun KayroMessRoot() {
 
     selectedMessage?.let { (chatId, message) ->
         MessageActionsSheet(message, onDismiss = { selectedMessage = null },
+            onGiftSell = {
+                selectedMessage = null
+                if (!message.mine && message.giftId > 0L) scope.launch {
+                    try {
+                        val result = KayroApi.sellGift(authToken, message.giftId)
+                        updateMessage(chatId, message.copy(giftKey = "", text = "Подарок продан"))
+                        Toast.makeText(context, "Подарок продан: +${result.optInt("payout")} Grims", Toast.LENGTH_LONG).show()
+                    } catch (e: Exception) {
+                        Toast.makeText(context, e.message ?: "Не удалось продать подарок", Toast.LENGTH_LONG).show()
+                    }
+                }
+            },
             onReact = { reaction ->
                 val next = if (message.reaction == reaction) "" else reaction
                 updateMessage(chatId, message.copy(reaction = next))
@@ -2271,7 +2285,7 @@ private fun StickerPickerSheet(onDismiss: () -> Unit, onPick: (String) -> Unit) 
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MessageActionsSheet(message: KMMessage, onDismiss: () -> Unit, onReact: (String) -> Unit, onReply: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit, onCopy: () -> Unit, onForward: () -> Unit, onInfo: () -> Unit) {
+private fun MessageActionsSheet(message: KMMessage, onDismiss: () -> Unit, onGiftSell: () -> Unit, onReact: (String) -> Unit, onReply: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit, onCopy: () -> Unit, onForward: () -> Unit, onInfo: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = SurfaceWhite, shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp), dragHandle = { BottomSheetDefaults.DragHandle(color = Color(0xFFD5D8DE)) }) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 22.dp)) {
             Text("Реакция", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Medium); Spacer(Modifier.height(10.dp))
@@ -2280,6 +2294,7 @@ private fun MessageActionsSheet(message: KMMessage, onDismiss: () -> Unit, onRea
             ActionRow("reply_message", "Ответить", "↩", onReply)
             if (message.mine && message.text.isNotBlank()) ActionRow("edit_message", "Изменить", "✎", onEdit)
             ActionRow("copy", "Копировать", "▢", onCopy); ActionRow("forward_message", "Переслать", "➦", onForward); ActionRow("about_info", "Информация", "i", onInfo)
+            if (message.giftKey.isNotBlank() && !message.mine && message.giftId > 0L) ActionRow("gift", "Продать подарок за Grims", "G", onGiftSell)
             if (message.mine) ActionRow("delete_message", "Удалить", "⌫", onDelete, danger = true)
         }
     }
