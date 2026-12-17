@@ -5,6 +5,7 @@ name: KayroMess Build
   push:
     branches:
       - main
+      - "feature/**"
 
 permissions:
   contents: read
