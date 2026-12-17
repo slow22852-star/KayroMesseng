@@ -231,6 +231,8 @@ private fun KayroMessRoot() {
     var selectedMessage by remember { mutableStateOf<Pair<Long, KMMessage>?>(null) }
     var forwardingMessage by remember { mutableStateOf<Pair<Long, KMMessage>?>(null) }
     var infoMessage by remember { mutableStateOf<KMMessage?>(null) }
+    var infoChatId by remember { mutableStateOf<Long?>(null) }
+    var messageReaders by remember { mutableStateOf(listOf<JSONObject>()) }
     var editor by remember { mutableStateOf<Pair<Long, KMMessage>?>(null) }
     var profileName by rememberSaveable { mutableStateOf(prefs.getString("name", "Пользователь") ?: "Пользователь") }
     var profileUsername by rememberSaveable { mutableStateOf(prefs.getString("username", "kirox") ?: "kirox") }
@@ -822,7 +824,22 @@ private fun KayroMessRoot() {
             },
             onCopy = { clipboard.setText(AnnotatedString(message.text)); selectedMessage = null },
             onForward = { forwardingMessage = chatId to message; selectedMessage = null },
-            onInfo = { infoMessage = message; selectedMessage = null }
+            onInfo = {
+                infoMessage = message
+                infoChatId = chatId
+                messageReaders = emptyList()
+                selectedMessage = null
+                val targetChat = chats.firstOrNull { it.id == chatId }
+                val groupId = targetChat?.subtitle?.substringAfter("GROUP:", "")?.trim().orEmpty()
+                if (groupId.startsWith("GR-")) scope.launch {
+                    try {
+                        val response = KayroApi.messageReaders(authToken, message.id).optJSONArray("items") ?: JSONArray()
+                        messageReaders = (0 until response.length()).map { response.getJSONObject(it) }
+                    } catch (e: Exception) {
+                        Toast.makeText(context, e.message ?: "Не удалось загрузить прочтения", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
         )
     }
 
@@ -842,7 +859,22 @@ private fun KayroMessRoot() {
                 Text(if (message.edited) "Сообщение изменено" else "Сообщение не изменялось")
                 Text(if (message.mine) "Отправитель: вы" else "Отправитель: собеседник")
                 Text(if (message.mine) { if (message.read) "Прочитано собеседником" else "Отправлено, ожидает прочтения" } else "Получено от собеседника", fontSize = 12.sp, color = Muted)
-            } }, confirmButton = { TextButton(onClick = { infoMessage = null }) { Text(localized("Закрыть")) } })
+                val isGroupInfo = chats.firstOrNull { it.id == infoChatId }?.subtitle?.contains("GROUP:") == true
+                if (isGroupInfo && message.mine) {
+                    HorizontalDivider(color = Line)
+                    AnimatedContent(targetState = messageReaders.size, transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) }, label = "group-read-count") { count ->
+                        Text("Прочитали · $count", color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    }
+                    AnimatedVisibility(visible = messageReaders.isEmpty(), enter = fadeIn(tween(180)), exit = fadeOut(tween(120))) {
+                        Text("Пока никто не прочитал", color = Muted, fontSize = 12.sp)
+                    }
+                    messageReaders.forEach { reader ->
+                        val readerName = listOf(reader.optString("name"), reader.optString("username").takeIf { it.isNotBlank() }?.let { "@$it" }).filterNotNull().filter { it.isNotBlank() }.joinToString(" · ").ifBlank { reader.optString("user_id") }
+                        val readTime = SimpleDateFormat("dd.MM в HH:mm", Locale.getDefault()).format(Date(reader.optLong("read_at") * 1000L))
+                        Text("$readerName · $readTime", color = Muted, fontSize = 12.sp)
+                    }
+                }
+            } }, confirmButton = { TextButton(onClick = { infoMessage = null; infoChatId = null; messageReaders = emptyList() }) { Text(localized("Закрыть")) } })
     }
 
     editor?.let { (chatId, old) -> EditMessageDialog(old.text, onDismiss = { editor = null }) { newText -> updateMessage(chatId, old.copy(text = newText, edited = true)); editor = null } }

@@ -174,6 +174,7 @@ internal object KayroApi {
     suspend fun deleteMessage(token: String, messageId: Long) =
         post("/api/messages/$messageId/delete", JSONObject(), token)
     suspend fun messages(token: String, peerId: String) = get("/api/messages/$peerId", token)
+    suspend fun messageReaders(token: String, messageId: Long) = get("/api/messages/$messageId/readers", token)
     suspend fun updateProfile(token: String, name: String, surname: String, username: String, avatar: String, nicknamePhoto: String = "", bannerUrl: String = "", bannerType: String = "") =
         post("/api/profile/update", JSONObject().put("name", name).put("surname", surname).put("username", username).put("avatar", avatar).put("nickname_photo", nicknamePhoto).put("banner_url", bannerUrl).put("banner_type", bannerType), token)
     suspend fun publishNews(token: String, title: String, body: String) =
